@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from verify import (
     ATOM,
+    ArxivEntry,
     ArxivId,
     Fetch,
     RegistryClient,
@@ -242,13 +243,18 @@ def _requests(queries: Sequence[str]) -> list[Request]:
 
 
 def _ask(request: Request, fetch: Fetch) -> list[Hit]:
-    body = fetch(request.url)
-    if body is None:
-        # A search address never has a legitimate 404: the registry moved it.
-        raise RegistryUnavailableError(f"{request.url}: HTTP 404")
+    body = search_answer(request.url, fetch)
     if request.registry is Registry.OPENALEX:
         return _openalex_hits(body, request.label)
     return _arxiv_hits(body, request.label)
+
+
+def search_answer(url: str, fetch: Fetch) -> bytes:
+    body = fetch(url)
+    if body is None:
+        # A search address never has a legitimate 404: the registry moved it.
+        raise RegistryUnavailableError(f"{url}: HTTP 404")
+    return body
 
 
 def _add(hits: list[Hit], found: Hit) -> None:
@@ -264,23 +270,26 @@ def _add(hits: list[Hit], found: Hit) -> None:
         del hits[index]
 
 
-def _openalex_hits(body: bytes, label: str) -> list[Hit]:
+def json_items(body: bytes, *path: str) -> list[dict[str, Any]]:
+    """The objects in the list at `path` in a JSON answer."""
     try:
-        document = json.loads(body)
+        found = json.loads(body)
     except (ValueError, RecursionError) as err:
         raise MalformedAnswerError(f"not JSON: {err}") from err
-    results = document.get("results") if isinstance(document, dict) else None
-    if not isinstance(results, list):
-        raise MalformedAnswerError("no list of results")
-    return [
-        _openalex_hit(work, label)
-        for work in results[:MAX_HITS_PER_REQUEST]
-        if isinstance(work, dict)
-    ]
+    for name in path:
+        found = found.get(name) if isinstance(found, dict) else None
+    if not isinstance(found, list):
+        raise MalformedAnswerError(f"no list of {path[-1]}")
+    return [item for item in found if isinstance(item, dict)]
+
+
+def _openalex_hits(body: bytes, label: str) -> list[Hit]:
+    works = json_items(body, "results")
+    return [_openalex_hit(work, label) for work in works[:MAX_HITS_PER_REQUEST]]
 
 
 def _openalex_hit(work: dict[str, Any], label: str) -> Hit:
-    doi, arxiv = _doi_or_arxiv(work.get("doi"))
+    doi, arxiv = doi_or_arxiv(work.get("doi"))
     raw_id = work.get("id")
     openalex = (
         raw_id.removeprefix(OPENALEX_ID_PREFIX) if isinstance(raw_id, str) else None
@@ -298,7 +307,7 @@ def _openalex_hit(work: dict[str, Any], label: str) -> Hit:
     )
 
 
-def _doi_or_arxiv(raw: object) -> tuple[str | None, str | None]:
+def doi_or_arxiv(raw: object) -> tuple[str | None, str | None]:
     if not isinstance(raw, str):
         return None, None
     try:
@@ -310,7 +319,8 @@ def _doi_or_arxiv(raw: object) -> tuple[str | None, str | None]:
     return identifier, None
 
 
-def _arxiv_hits(body: bytes, label: str) -> list[Hit]:
+def arxiv_papers(body: bytes) -> list[tuple[str, ArxivEntry]]:
+    """Each paper in an arXiv search answer, under its identifier."""
     try:
         # The answer comes from arXiv over https; expat in Python 3.12 refuses
         # entity expansion attacks and ElementTree resolves no external entities.
@@ -319,21 +329,26 @@ def _arxiv_hits(body: bytes, label: str) -> list[Hit]:
         raise MalformedAnswerError(f"unreadable feed: {err}") from err
     if feed.tag != f"{ATOM}feed":
         raise MalformedAnswerError(f"expected an Atom feed, got <{feed.tag}>")
-    return [
-        _arxiv_hit(entry, label)
-        for entry in feed.findall(f"{ATOM}entry")[:MAX_HITS_PER_REQUEST]
-    ]
+    return [_arxiv_paper(entry) for entry in feed.findall(f"{ATOM}entry")]
 
 
-def _arxiv_hit(entry: ElementTree.Element, label: str) -> Hit:
+def _arxiv_paper(entry: ElementTree.Element) -> tuple[str, ArxivEntry]:
     raw_id = entry.findtext(f"{ATOM}id", "")
-    _, arxiv = _doi_or_arxiv(raw_id)
+    _, arxiv = doi_or_arxiv(raw_id)
     if arxiv is None:
         # arXiv reports a bad query as an entry whose id is an error page.
         summary = clean_text(entry.findtext(f"{ATOM}summary", ""))
         raise MalformedAnswerError(f"entry {raw_id!r} is not a paper: {summary}")
-    parsed = parse_arxiv_entry(entry)
-    journal_doi, _ = _doi_or_arxiv(parsed.doi)
+    return arxiv, parse_arxiv_entry(entry)
+
+
+def _arxiv_hits(body: bytes, label: str) -> list[Hit]:
+    papers = arxiv_papers(body)[:MAX_HITS_PER_REQUEST]
+    return [_arxiv_hit(arxiv, paper, label) for arxiv, paper in papers]
+
+
+def _arxiv_hit(arxiv: str, parsed: ArxivEntry, label: str) -> Hit:
+    journal_doi, _ = doi_or_arxiv(parsed.doi)
     return Hit(
         doi=journal_doi,
         arxiv=arxiv,
@@ -345,7 +360,7 @@ def _arxiv_hit(entry: ElementTree.Element, label: str) -> Hit:
     )
 
 
-def _trim(text: str, limit: int) -> str:
+def trim(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + "..."
 
 
@@ -359,8 +374,8 @@ def _hit_cells(hit: Hit) -> tuple[str, ...]:
     return (
         _identifiers(hit),
         "no year" if hit.year is None else str(hit.year),
-        _trim(hit.title, MAX_TITLE_CHARACTERS) or "no title",
-        _trim(hit.abstract, MAX_ABSTRACT_CHARACTERS) or "no abstract",
+        trim(hit.title, MAX_TITLE_CHARACTERS) or "no title",
+        trim(hit.abstract, MAX_ABSTRACT_CHARACTERS) or "no abstract",
         ", ".join(hit.found_by),
     )
 

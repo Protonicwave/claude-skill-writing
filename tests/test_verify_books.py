@@ -161,6 +161,7 @@ def test_one_book_under_both_its_isbns_is_a_duplicate(
         (({"authors": ["Jaynes", "Bretthorst"]}, {}), "cited 2, record has 1"),
         (({"year": 2002}, {}), "record gives 2003"),
         (({}, {"publish_date": "Third printing"}), "record gives no year"),
+        (({}, {"publish_date": "No. 20031"}), "record gives no year"),
         (({}, {"publish_date": None}), "record gives no year"),
         (({}, {"authors": None}), "cited 1, record has 0"),
         (({}, {"title": None}), "record has ''"),

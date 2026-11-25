@@ -56,7 +56,19 @@ Never fall back to memory when a tool fails. In a claude.ai chat without web acc
 
 A book goes in the sources file by its ISBN, and a page saved from its own address as a web source, both below. Anything else, such as a file with no address, goes in the log by hand with the retrieval date, the edition or version and the passage; confirm the passage is in the saved file by searching it for a distinctive phrase.
 
-A book is cited by the ISBN of the edition cited, as `"id": "isbn:9780521592710"`; `pages` is where the passage stands and is not checked. `verify.py` compares title, authors and year with Open Library's record of that edition, so another edition's year is a MISMATCH. A passage needs a text: save the student's copy or a preview with `save_page.py`, and name it as the evidence's `text`. Without one the row is CLAIM NOT CHECKED. A catalogue record can be wrong, for example by listing a publisher as an author: report the mismatch and what the record says, and do not change the citation to fit. To find an ISBN, find the work with `https://openlibrary.org/search.json?title={words}&author={surname}&fields=key,title,edition_count&limit=5`, then list its editions with `https://openlibrary.org{key}/editions.json?limit=50`, where `{key}` is the search result's `key` as given, such as `/works/OL2922155W`, which gives each edition's name, date, publishers and ISBN; `https://openlibrary.org/isbn/{ISBN}.json` reads one edition. A book with no ISBN goes in the log by hand, with the publisher's own page as a second record. Give an ISBN or page number only when a record or the copy read shows it. When the catalogue disagrees with the edition or year the student gave, report it as a mismatch (rule 6). A formula or figure cited to a book is CLAIM NOT CHECKED until its passage is read.
+A book is cited by the ISBN of the edition cited, as `"id": "isbn:9780521592710"`; `pages` is where the passage stands and is not checked. `verify.py` compares title, authors and year with Open Library's record of that edition, so another edition's year is a MISMATCH. A passage needs a text: save the student's copy or a preview with `save_page.py`, and name it as the evidence's `text`. Without one the row is CLAIM NOT CHECKED. A catalogue record can be wrong, for example by listing a publisher as an author: report the mismatch and what the record says, and do not change the citation to fit. `find_record.py`, below, lists a book's editions with their ISBNs. Give an ISBN or page number only when a record or the copy read shows it. A book with no ISBN goes in the log by hand, with the publisher's own page as a second record. Give an ISBN or page number only when a record or the copy read shows it. When the catalogue disagrees with the edition or year the student gave, report it as a mismatch (rule 6). A formula or figure cited to a book is CLAIM NOT CHECKED until its passage is read.
+
+## Finding a record for a title
+
+When a title is known but not its identifier, ask the four registries once, with a 10-minute command timeout:
+
+```
+python -I "<this skill's directory>/scripts/find_record.py" "<title>" --author <surname> --year <year of a book's edition>
+```
+
+`--author` and `--year` are optional; a wrong author hides the work, so leave it out when unsure. It prints a line per candidate from Crossref, OpenAlex, arXiv and Open Library: the `id` a sources file takes, year, title, authors, where it appeared, and whether the title matches. A book's editions are listed one by one with their ISBNs. Exit 1 names a registry that did not answer and still prints the rest; exit 2 names a bad argument.
+
+A candidate is a lead, not a check. Reprints, reviews and other works share titles, so choose by author, year and venue, and copy the fields from the line into the sources file, where `verify.py` checks them. A label that starts `OpenAlex:` or `OpenLibrary:` is not an `id`: find its DOI or ISBN, or log it by hand. When no line fits, the reference is UNVERIFIED, never the nearest line.
 
 ## Checking with verify.py
 
@@ -76,7 +88,7 @@ For a DOI it reads the Crossref record, or the DataCite record when Crossref has
 
 Registry responses are cached for 24 hours in `sources.cache.json` beside the sources file, so a rerun after editing the draft or adding a quote makes no repeat requests. `--refresh` fetches everything again; use it when a record may have changed, such as a new arXiv version. Standard input keeps no cache.
 
-It does not search by title, query INSPIRE-HEP or Semantic Scholar, or read DOIs registered outside Crossref and DataCite (mEDRA, JaLC); those come back UNVERIFIED. Check them by hand with the lookup order below.
+It does not search by title (`find_record.py` does), query INSPIRE-HEP or Semantic Scholar, or read DOIs registered outside Crossref and DataCite (mEDRA, JaLC); those come back UNVERIFIED. Check them by hand with the lookup order below.
 
 Act on every row that is neither VERIFIED nor PASSAGE FOUND:
 

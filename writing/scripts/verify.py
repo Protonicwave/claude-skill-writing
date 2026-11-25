@@ -1106,7 +1106,7 @@ def _look_up_doi(doi: Doi, fetch: Fetch) -> Record | Missing:
         return Missing(url, f"Crossref returned an unreadable record ({err})")
     if not isinstance(work, dict):
         return Missing(url, "Crossref returned a response without a work record")
-    record = _crossref_record(url, work)
+    record = crossref_record(url, work)
     return _with_openalex(record, OPENALEX_WORKS + quoted + OPENALEX_FIELDS, fetch)
 
 
@@ -1350,7 +1350,7 @@ def _crossref_bib_author(author: object) -> str:
     return _bib_organisation(_text(parts.get("name")))
 
 
-def _crossref_record(url: str, work: dict[str, Any]) -> Record:
+def crossref_record(url: str, work: dict[str, Any]) -> Record:
     title = _first(work.get("title"))
     subtitle = _first(work.get("subtitle"))
     titles = (title, f"{title} {subtitle}") if subtitle else (title,)
@@ -1861,11 +1861,15 @@ def _first_page(pages: str) -> str:
     return normalise_passage(_PAGE_PREFIX.sub("", pages)).split("-")[0].strip()
 
 
-def _check_title(cited: str, titles: tuple[str, ...]) -> FieldCheck:
+def is_title_among(cited: str, titles: tuple[str, ...]) -> bool:
     # Registry titles carry markup and entities; the cited title is plain text.
     wanted = _comparable(cited)
     recorded = (_RETRACTED_TITLE_PREFIX.sub("", visible_text(t)) for t in titles)
-    if any(_comparable(title) == wanted for title in recorded):
+    return any(_comparable(title) == wanted for title in recorded)
+
+
+def _check_title(cited: str, titles: tuple[str, ...]) -> FieldCheck:
+    if is_title_among(cited, titles):
         return FieldCheck("title", Outcome.MATCH, "")
     return FieldCheck("title", Outcome.MISMATCH, f"record has {titles[0]!r}")
 

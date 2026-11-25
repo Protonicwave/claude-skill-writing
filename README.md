@@ -8,6 +8,7 @@ A skill for Claude that writes and edits prose people read (reports, dissertatio
 - `writing/scripts/check.py`: the draft checker, standard library only.
 - `writing/scripts/verify.py`: the source verifier, standard library only.
 - `writing/scripts/save_page.py`: saves a public page or a supplied file as text with a record of its origin, built on the verifier. A PDF needs `pdftotext`.
+- `writing/scripts/find_record.py`: the search for a title's record in four registries, built on the verifier and the gap search.
 - `writing/scripts/gap_search.py`: the search for published work that closes a stated gap, built on the verifier.
 - `install.py`: installs the skill and builds the upload zip.
 - `evals/`: the eval set, its input files, the grader, and the scripts that price runs from their transcripts, hide the arm from graders, compare runs with the reference and compare two arms on time.
@@ -63,6 +64,15 @@ python writing/scripts/save_page.py --file paper.pdf paper.txt
 
 It writes the visible text as UTF-8, a block a line, and beside it `nmw.txt.source.json` with the address asked for and the one that answered (or the file's name), the time, and the SHA-256 of the text. It reads HTML, plain text, Markdown, CSV and, through `pdftotext`, PDF. The address and each of at most five redirects must lead only to public network addresses, and no cookie or credential is sent. A host whose address changes between that check and the connection is not caught. It takes at most 20 MB and 30 seconds. A login or bot check, a page that needs JavaScript, a scan, an unsupported type or under 100 characters of text exits 1, naming the cause and saving nothing; short pages are judged by their wording, so an unusual login page can pass. An output name that is taken, or a file that cannot be read, exits 2.
 
+The record finder proposes registry records for a title:
+
+```
+python writing/scripts/find_record.py "Simulating physics with computers" --author Feynman
+python writing/scripts/find_record.py "Introduction to quantum mechanics" --author Griffiths --year 2005
+```
+
+It asks Crossref, OpenAlex, arXiv and Open Library once each, and Open Library once more for each of at most two books with that title, whose editions it lists by ISBN, ten at most, newest first or nearest to `--year` first. It keeps at most five hits from each search, lists a work two registries hold once, and puts matching titles first. `--author` narrows every search but OpenAlex's. It prints candidates and writes no file: the verifier checks whichever is cited. It exits 0 if every registry answered, 1 if one was unavailable or sent a malformed answer (the rest are still printed) and 2 if the arguments are invalid. It keeps no cache, and each run takes one OpenAlex search from the daily budget.
+
 The gap search looks for published work that already does what a gap claim says has not been done:
 
 ```
@@ -81,11 +91,11 @@ uv run mypy
 uv run vulture writing/scripts install.py tests evals --min-confidence 80
 ```
 
-The eval scripts that grade, price, hide, compare and time runs, the gap search, the page saver and the verifier need full branch coverage, and the locked dependencies are audited:
+The eval scripts that grade, price, hide, compare and time runs, the gap search, the page saver, the record finder and the verifier need full branch coverage, and the locked dependencies are audited:
 
 ```
 uv run coverage run --branch --source=evals,writing/scripts -m pytest
-uv run coverage report --show-missing --fail-under=100 --include=evals/grade.py,evals/spend.py,evals/compare.py,evals/blind.py,evals/speed.py,evals/verify_timing.py,writing/scripts/gap_search.py,writing/scripts/save_page.py,writing/scripts/verify.py
+uv run coverage report --show-missing --fail-under=100 --include=evals/grade.py,evals/spend.py,evals/compare.py,evals/blind.py,evals/speed.py,evals/verify_timing.py,writing/scripts/find_record.py,writing/scripts/gap_search.py,writing/scripts/save_page.py,writing/scripts/verify.py
 uv run coverage erase
 uv export --format pylock.toml --no-emit-project -o <scratch>/pylock.toml && uv run pip-audit --locked <scratch>
 ```
