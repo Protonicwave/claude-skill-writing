@@ -280,7 +280,10 @@ def identifier_label(identifier: Identifier) -> str:
 
 
 class _VisibleText(HTMLParser):
-    """The text a reader sees in HTML or JATS markup, without scripts or styles."""
+    """The text a reader sees in HTML or JATS markup, without scripts or styles.
+
+    Each block starts a line, so a saved page can be searched line by line.
+    """
 
     # Not "head": its end tag is optional, so an unclosed one would hide the page.
     _HIDDEN = frozenset({"script", "style", "noscript", "template"})
@@ -318,13 +321,13 @@ class _VisibleText(HTMLParser):
         if tag in self._HIDDEN:
             self._hidden_depth += 1
         elif tag in self._BLOCKS:
-            self.parts.append(" ")
+            self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in self._HIDDEN:
             self._hidden_depth = max(0, self._hidden_depth - 1)
         elif tag in self._BLOCKS:
-            self.parts.append(" ")
+            self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
         if self._hidden_depth == 0:
@@ -509,6 +512,11 @@ def _evidence(value: object, saved_texts: _SavedTexts) -> tuple[Evidence, ...]:
         saved = None if text_name is None else saved_texts.read(text_name)
         items.append(Evidence(_required_text(item, "claim"), quote, text_name, saved))
     return tuple(items)
+
+
+def page_record_path(text_path: Path) -> Path:
+    """Where save_page.py records the origin of a text it saved."""
+    return text_path.with_name(f"{text_path.name}.source.json")
 
 
 class _SavedTexts:

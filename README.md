@@ -7,6 +7,7 @@ A skill for Claude that writes and edits prose people read (reports, dissertatio
 - `writing/`: the skill itself. `SKILL.md` routes each request to a register in `writing/registers/` and points to the shared rules (`tells.md`, `clarity.md`, `sources.md`, `sources-search.md`, `exemplars.md`), the tone dials (`voice.md`) and the fresh-context review passes (`review.md`).
 - `writing/scripts/check.py`: the draft checker, standard library only.
 - `writing/scripts/verify.py`: the source verifier, standard library only.
+- `writing/scripts/save_page.py`: saves a public page or a supplied file as text with a record of its origin, built on the verifier. A PDF needs `pdftotext`.
 - `writing/scripts/gap_search.py`: the search for published work that closes a stated gap, built on the verifier.
 - `install.py`: installs the skill and builds the upload zip.
 - `evals/`: the eval set, its input files, the grader, and the scripts that price runs from their transcripts, hide the arm from graders, compare runs with the reference and compare two arms on time.
@@ -53,6 +54,15 @@ python writing/scripts/verify.py --draft report.tex sources.jsonl
 
 Each input line is one source as the draft cites it: a key, a DOI or arXiv ID, the title, the authors' surnames, the year, optionally volume and pages, and the quoted passages each claim rests on. `writing/sources.md` gives the format. For each source it compares the cited fields with the registry record, looks for retractions and newer arXiv versions, and searches the abstract (or a saved full text) for each quote word for word. It checks up to four sources at once, keeping to each registry's published limits (Crossref one request at a time and five a second, OpenAlex ten a second, arXiv one every three seconds), and prints the verification log as a Markdown table, a row as each source finishes, in input order. It exits 0 if every source is verified, 1 if any is not, 2 if the input cannot be read and 3 if the run stops on a fault. It needs network access, checks at most 50 sources per run and stops checking after five minutes. OpenAlex meters anonymous use by a daily credit budget, about 100 searches a day; set an OpenAlex API key in the `OPENALEX_API_KEY` environment variable to raise it (about 1,000 searches a day for a free key). The key is sent only to OpenAlex and is never written to the cache, the logs or error messages. A registry that asks for a wait of an hour or more has spent its budget for the day, and its requests fail at once instead of retrying. DOIs are looked up in Crossref, then DataCite when Crossref has no record; DOIs in neither are reported unverified. When a quote is not found, its row links to a free full text if OpenAlex or arXiv has one. Registry responses are cached for 24 hours in a file named after the sources file, such as `sources.cache.json`, beside it, so a rerun after editing a draft makes no repeat requests. `--refresh` ignores the cache and fetches again. Standard input keeps no cache. `--bib PATH` also writes a BibTeX file with an entry for each source whose cited fields all matched (status VERIFIED or CLAIM NOT CHECKED). Each entry is built from the registry record, not from the cited fields, so no reference is typed from memory. Crossref and DataCite text is escaped for LaTeX, arXiv titles and names are kept as the LaTeX they were submitted in, and the file is UTF-8. It is written after the checks, also when the run stops on a fault or at the time limit, and a line on standard error says how many sources were written and which were left out. A path in a folder that does not exist exits 2 before any request, and a write failure exits 3. `--draft PATH` appends a draft audit to the log: cite keys (LaTeX `\cite` commands or Pandoc `[@key]`) missing from the sources or attached to a source that failed, which are errors and make the exit code 1; cited sources whose claim was not checked, and numbers in a citing sentence that no quote of its sources contains, which are warnings; open gap markers; and sources never cited. An unreadable draft exits 2 before any request.
 
+The page saver turns a public web page, or a file already on disk, into text that a quote can be checked against:
+
+```
+python writing/scripts/save_page.py https://www.gov.uk/national-minimum-wage-rates nmw.txt
+python writing/scripts/save_page.py --file paper.pdf paper.txt
+```
+
+It writes the visible text as UTF-8, a block a line, and beside it `nmw.txt.source.json` with the address asked for and the one that answered (or the file's name), the time, and the SHA-256 of the text. It reads HTML, plain text, Markdown, CSV and, through `pdftotext`, PDF. The address and each of at most five redirects must lead only to public network addresses, and no cookie or credential is sent. A host whose address changes between that check and the connection is not caught. It takes at most 20 MB and 30 seconds. A login or bot check, a page that needs JavaScript, a scan, an unsupported type or under 100 characters of text exits 1, naming the cause and saving nothing; short pages are judged by their wording, so an unusual login page can pass. An output name that is taken, or a file that cannot be read, exits 2.
+
 The gap search looks for published work that already does what a gap claim says has not been done:
 
 ```
@@ -71,11 +81,11 @@ uv run mypy
 uv run vulture writing/scripts install.py tests evals --min-confidence 80
 ```
 
-The eval scripts that grade, price, hide, compare and time runs, and the gap search, need full branch coverage, and the locked dependencies are audited:
+The eval scripts that grade, price, hide, compare and time runs, the gap search, the page saver and the verifier need full branch coverage, and the locked dependencies are audited:
 
 ```
 uv run coverage run --branch --source=evals,writing/scripts -m pytest
-uv run coverage report --show-missing --fail-under=100 --include=evals/grade.py,evals/spend.py,evals/compare.py,evals/blind.py,evals/speed.py,evals/verify_timing.py,writing/scripts/gap_search.py
+uv run coverage report --show-missing --fail-under=100 --include=evals/grade.py,evals/spend.py,evals/compare.py,evals/blind.py,evals/speed.py,evals/verify_timing.py,writing/scripts/gap_search.py,writing/scripts/save_page.py,writing/scripts/verify.py
 uv run coverage erase
 uv export --format pylock.toml --no-emit-project -o <scratch>/pylock.toml && uv run pip-audit --locked <scratch>
 ```
