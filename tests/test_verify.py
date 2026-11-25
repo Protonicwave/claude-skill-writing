@@ -344,8 +344,11 @@ def test_parse_sources_rejects_keys_bibtex_cannot_parse(key: str) -> None:
 
 
 def test_parse_sources_rejects_more_than_the_limit() -> None:
-    lines = [json.dumps(entry(key=f"k{n}", id=f"10.1000/k{n}")) for n in range(51)]
-    with pytest.raises(ValueError, match="more than 50"):
+    limit = verify_module.MAX_SOURCES
+    lines = [
+        json.dumps(entry(key=f"k{n}", id=f"10.1000/k{n}")) for n in range(limit + 1)
+    ]
+    with pytest.raises(ValueError, match=f"more than {limit}"):
         parse_sources("\n".join(lines), Path())
 
 
