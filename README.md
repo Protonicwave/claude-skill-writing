@@ -1,10 +1,10 @@
 # Writing skill
 
-A skill for Claude that writes and edits prose people read (reports, dissertations, lab books, essays, lay summaries, emails, Teams messages, cover letters, personal statements and blog or LinkedIn posts) in a natural voice with UK English, changes tone on request, and verifies every citation against scholarly registries. It ships with a checker that flags the measurable signs of machine-written text.
+A skill for Claude that writes and edits prose people read (reports, dissertations, lab books, essays, lay summaries, emails, Teams messages, cover letters, personal statements and blog or LinkedIn posts) in a natural voice with UK English, changes tone on request, answers open research questions with cited reports, and verifies every citation against scholarly registries. It ships with a checker that flags the measurable signs of machine-written text.
 
 ## Layout
 
-- `writing/`: the skill itself. `SKILL.md` routes each request to a register in `writing/registers/` and points to the shared rules (`tells.md`, `clarity.md`, `sources.md`, `sources-search.md`, `exemplars.md`), the tone dials (`voice.md`) and the fresh-context review passes (`review.md`).
+- `writing/`: the skill itself. `SKILL.md` routes each request to a register in `writing/registers/` and points to the shared rules (`tells.md`, `clarity.md`, `sources.md`, `sources-search.md`, `exemplars.md`), the tone dials (`voice.md`), the fresh-context review passes (`review.md`) and research mode (`research.md`).
 - `writing/scripts/check.py`: the draft checker, standard library only.
 - `writing/scripts/verify.py`: the source verifier, standard library only.
 - `writing/scripts/save_page.py`: saves a public page or a supplied file as text with a record of its origin, built on the verifier. A PDF needs `pdftotext`.
@@ -29,6 +29,8 @@ Options: `--skills-dir` and `--dist` change the destinations; `--source` install
 ## Use
 
 Ask for the writing in plain words ("draft the discussion for my report", "rephrase this for Teams") and the skill loads itself, or call it with `/writing`.
+
+A question to investigate rather than text to write up, such as a comparison of products, what the evidence or the law says, the state of an event or a survey of a field, runs in research mode. It splits the question into angles, searches papers and the web (with one Sonnet researcher per angle when the chat runs on Opus), saves every page it quotes, verifies every source, looks once more for any gap that matters, and has a separate reader check that each cited sentence says no more than its quote. It never asks: it answers the likeliest reading and names the other. The report opens with the answer and its confidence, then the evidence, conflicts, what would change the answer, what was searched and the gaps. A systematic review with a protocol and documented screening is outside it.
 
 The checker also runs on its own:
 
