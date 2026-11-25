@@ -2,7 +2,7 @@
 
 Read this when a claim needs a source the student has not supplied, when the text claims a gap, and for the citation styles at the end. Every source found here then passes the rules and checks in `sources.md`, which comes first.
 
-The search is sized for the claims in one piece of writing, up to about 15 sources. A literature review, a related-work section, a survey of a field or anything larger is a systematic review: if the `scholar` skill is installed, tell the student it fits better and costs more, and let them choose. Without it, do the work here and say in the delivery note that the search was not systematic.
+The search is sized for the claims in one piece of writing. A question to answer or a field to survey, where the student supplies no work to write up, takes its limits from `research.md`, and none of the budget below applies. A literature review or related-work section for the student's own work is done here, and the delivery note says the search was not systematic.
 
 ## One claim at a time
 
