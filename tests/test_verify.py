@@ -1142,6 +1142,59 @@ def test_main_stops_checking_at_the_run_time_limit(
     assert "run time limit" in capsys.readouterr().out
 
 
+def numbered_lines(count: int) -> str:
+    return "\n".join(
+        json.dumps(entry(key=f"k{n}", id=f"10.1000/k{n}")) for n in range(count)
+    )
+
+
+def test_main_checks_200_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "sources.jsonl"
+    path.write_text(numbered_lines(200), encoding="utf-8")
+    assert run_main_with(doi_registry(), monkeypatch, [str(path)]) == 0
+    assert "200 of 200 sources verified." in capsys.readouterr().out
+
+
+def test_main_refuses_201_sources_before_any_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "sources.jsonl"
+    path.write_text(numbered_lines(201), encoding="utf-8")
+    registry = doi_registry()
+    assert run_main_with(registry, monkeypatch, [str(path)]) == 2
+    assert registry.requested == []
+    assert "more than 200 sources" in capsys.readouterr().err
+
+
+class SlowRegistry(FakeRegistry):
+    """Moves its clock on by 200 s at each Crossref request."""
+
+    now = 0.0
+
+    def __call__(self, url: str) -> bytes | None:
+        if "api.crossref.org" in url:
+            self.now += 200.0
+        return super().__call__(url)
+
+
+def test_main_rerun_resumes_after_the_time_limit_from_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "sources.jsonl"
+    path.write_text(numbered_lines(4), encoding="utf-8")
+    registry = SlowRegistry(doi_registry().routes)
+    monkeypatch.setattr(verify_module, "MAX_CONCURRENT_SOURCES", 1)
+    monkeypatch.setattr(time, "monotonic", lambda: registry.now)
+
+    assert run_main_with(registry, monkeypatch, [str(path)]) == 1
+    assert "2 of 4 sources verified." in capsys.readouterr().out
+    assert run_main_with(registry, monkeypatch, [str(path)]) == 0
+    assert "4 of 4 sources verified." in capsys.readouterr().out
+    assert len(registry.requested) == len(set(registry.requested))
+
+
 # Registry client
 
 

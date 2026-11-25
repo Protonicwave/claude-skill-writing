@@ -88,7 +88,7 @@ from pathlib import Path
 from typing import Any, NewType
 from xml.etree import ElementTree
 
-MAX_SOURCES = 50
+MAX_SOURCES = 200
 MAX_INPUT_CHARACTERS = 2_000_000
 MAX_EVIDENCE_PER_SOURCE = 20
 # A quote short enough to be a bare number carries no context to check.
@@ -458,8 +458,7 @@ def parse_sources(text: str, base_dir: Path) -> list[CitedSource]:
         parsed.append(source)
         if len(parsed) > MAX_SOURCES:
             raise ValueError(
-                f"more than {MAX_SOURCES} sources; a search this size needs a "
-                "systematic review, not a spot check"
+                f"more than {MAX_SOURCES} sources; split the file and check each part"
             )
     if not parsed:
         raise ValueError("no sources in the input")
