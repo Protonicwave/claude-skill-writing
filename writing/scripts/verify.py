@@ -18,7 +18,8 @@ Each line of the input is one source as the draft cites it:
      "evidence": [{"claim": "...", "quote": "...", "text": "feynman.html"}]}
 
 `id` is a DOI, looked up in Crossref and then DataCite, or an arXiv
-identifier, in any usual form. `authors` lists surnames in order; a final
+identifier, in any usual form, or a book's ISBN as "isbn:9780521592710", looked
+up in Open Library. `authors` lists surnames in order; a final
 "et al." stands for the rest, and an empty list cites a work with no
 personal authors. `volume` and `pages` are optional. Each quote must appear
 word for word in the registry abstract or, when `text` names one, in a saved
@@ -114,6 +115,8 @@ ARXIV_INTERVAL_SECONDS = 3.0
 # Crossref's public pool takes one request at a time, five a second; OpenAlex
 # takes ten a second.
 CROSSREF_INTERVAL_SECONDS = 0.2
+# Open Library asks clients that name no contact for one request a second.
+OPEN_LIBRARY_INTERVAL_SECONDS = 1.0
 OTHER_HOST_INTERVAL_SECONDS = 0.1
 MAX_CONCURRENT_SOURCES = 4
 EARLIEST_YEAR = 1600
@@ -130,8 +133,10 @@ OPENALEX_WORKS = "https://api.openalex.org/works/doi:"
 OPENALEX_FIELDS = "?select=is_retracted,abstract_inverted_index,open_access"
 ARXIV_QUERY = "https://export.arxiv.org/api/query?id_list="
 ARXIV_ABS = "https://arxiv.org/abs/"
+OPEN_LIBRARY_BOOKS = "https://openlibrary.org/api/books"
 ARXIV_HOST = "export.arxiv.org"
 CROSSREF_HOST = "api.crossref.org"
+OPEN_LIBRARY_HOST = "openlibrary.org"
 OPENALEX_HOST = "api.openalex.org"
 ARXIV_DOI_PREFIX = "10.48550/arxiv."
 
@@ -211,6 +216,11 @@ _ARXIV = re.compile(
     r"(?:v(?P<version>\d+))?$",
     re.IGNORECASE,
 )
+_ISBN_PREFIX = re.compile(r"^isbn\s*:?\s*", re.IGNORECASE)
+_ISBN_SEPARATOR = re.compile(r"[\s-]")
+_ISBN_10 = re.compile(r"[0-9]{9}[0-9X]")
+_ISBN_13 = re.compile(r"97[89][0-9]{10}")
+_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)", re.ASCII)
 # arXiv's own wording when a paper is withdrawn, not any comment mentioning one.
 _WITHDRAWN = re.compile(r"^\s*withdrawn\b|\b(?:has been|is|was) withdrawn\b", re.I)
 _ARXIV_VERSION = re.compile(r"v(\d+)$")
@@ -257,10 +267,51 @@ class ArxivId:
         return self.base if self.version is None else f"{self.base}v{self.version}"
 
 
-type Identifier = Doi | ArxivId
+@dataclass(frozen=True, slots=True)
+class Isbn:
+    """An ISBN as its 13 digits, so one book's two ISBN forms compare equal."""
+
+    digits: str
+
+    def __str__(self) -> str:
+        return self.digits
 
 
-def parse_identifier(raw: str) -> Identifier:
+type PaperId = Doi | ArxivId
+type Identifier = PaperId | Isbn
+
+
+def parse_isbn(raw: str) -> Isbn:
+    """The ISBN in `raw`, of 10 or 13 digits, without its "isbn" prefix."""
+    digits = _ISBN_SEPARATOR.sub("", raw).upper()
+    if _ISBN_10.fullmatch(digits):
+        values = [10 if digit == "X" else int(digit) for digit in digits]
+        weighted = sum(
+            weight * value
+            for weight, value in zip(range(10, 0, -1), values, strict=True)
+        )
+        if weighted % 11:
+            raise ValueError(f"ISBN {raw!r} has a wrong check digit")
+        body = f"978{digits[:9]}"
+        return Isbn(f"{body}{-_isbn_13_sum(body) % 10}")
+    if not _ISBN_13.fullmatch(digits):
+        raise ValueError(f"expected an ISBN of 10 or 13 digits, got {raw!r}")
+    if _isbn_13_sum(digits) % 10:
+        raise ValueError(f"ISBN {raw!r} has a wrong check digit")
+    return Isbn(digits)
+
+
+def _isbn_13_sum(digits: str) -> int:
+    """The weighted sum whose last digit is 0 for a whole, correct ISBN-13."""
+    return sum(int(d) * (3 if index % 2 else 1) for index, d in enumerate(digits))
+
+
+def _cited_identifier(raw: str) -> Identifier:
+    prefix = _ISBN_PREFIX.match(raw)
+    return parse_isbn(raw[prefix.end() :]) if prefix else parse_identifier(raw)
+
+
+def parse_identifier(raw: str) -> PaperId:
     text = raw.strip()
     doi = _DOI_PREFIX.sub("", text).lower()
     if doi.startswith(ARXIV_DOI_PREFIX):
@@ -271,7 +322,9 @@ def parse_identifier(raw: str) -> Identifier:
         return ArxivId(_arxiv_base(arxiv), int(version) if version else None)
     if _DOI.match(doi):
         return Doi(doi)
-    raise ValueError(f"expected a DOI or arXiv identifier, got {raw!r}")
+    raise ValueError(
+        f"expected a DOI or arXiv identifier, or isbn: and an ISBN, got {raw!r}"
+    )
 
 
 def _arxiv_base(match: re.Match[str]) -> str:
@@ -288,6 +341,8 @@ def _arxiv_base(match: re.Match[str]) -> str:
 def identifier_label(identifier: Identifier) -> str:
     if isinstance(identifier, ArxivId):
         return f"arXiv:{identifier}"
+    if isinstance(identifier, Isbn):
+        return f"isbn:{identifier}"
     return f"doi:{identifier}"
 
 
@@ -556,7 +611,7 @@ def _parse_paper(entry: dict[str, Any], saved_texts: _SavedTexts) -> CitedPaper:
     authors, has_more = _authors(entry.get("authors"))
     return CitedPaper(
         key=_bib_key(_required_text(entry, "key")),
-        identifier=parse_identifier(_required_text(entry, "id")),
+        identifier=_cited_identifier(_required_text(entry, "id")),
         title=_required_text(entry, "title"),
         authors=authors,
         has_more_authors=has_more,
@@ -742,6 +797,8 @@ def _host_limits(host: str) -> _HostLimits:
         return _HostLimits(1, ARXIV_INTERVAL_SECONDS)
     if host == CROSSREF_HOST:
         return _HostLimits(1, CROSSREF_INTERVAL_SECONDS)
+    if host == OPEN_LIBRARY_HOST:
+        return _HostLimits(1, OPEN_LIBRARY_INTERVAL_SECONDS)
     return _HostLimits(MAX_CONCURRENT_SOURCES, OTHER_HOST_INTERVAL_SECONDS)
 
 
@@ -1029,6 +1086,8 @@ class Missing:
 def look_up(identifier: Identifier, fetch: Fetch) -> Record | Missing:
     if isinstance(identifier, ArxivId):
         return _look_up_arxiv(identifier, fetch)
+    if isinstance(identifier, Isbn):
+        return _look_up_book(identifier, fetch)
     return _look_up_doi(identifier, fetch)
 
 
@@ -1572,6 +1631,76 @@ def _arxiv_record(url: str, base: str, cited: ArxivEntry, latest: ArxivEntry) ->
     )
 
 
+def _look_up_book(isbn: Isbn, fetch: Fetch) -> Record | Missing:
+    book_key = f"ISBN:{isbn}"
+    url = f"{OPEN_LIBRARY_BOOKS}?bibkeys={book_key}&jscmd=data&format=json"
+    try:
+        body = fetch(url)
+    except RegistryUnavailableError as err:
+        return Missing(url, f"Open Library unavailable ({err})")
+    unreadable = "Open Library returned an unreadable record"
+    try:
+        # Open Library answers an ISBN it lacks with an empty object.
+        books = {} if body is None else _load_json(body)
+    except ValueError as err:
+        return Missing(url, f"{unreadable} ({err})")
+    if books == {}:
+        return Missing(url, "no Open Library record for this ISBN")
+    book = _as_dict(books).get(book_key)
+    if not isinstance(book, dict):
+        return Missing(url, f"{unreadable} (no book)")
+    return _book_record(url, book)
+
+
+def _book_record(url: str, book: dict[str, Any]) -> Record:
+    title, subtitle = _text(book.get("title")), _text(book.get("subtitle"))
+    publishers = _names(book.get("publishers"))
+    names = _names(book.get("authors"))
+    published = _text(book.get("publish_date"))
+    return Record(
+        query_url=url,
+        titles=(title, f"{title} {subtitle}") if subtitle else (title,),
+        # A catalogue may write a person as "Family, Given".
+        authors=tuple(name.partition(",")[0].strip() for name in names),
+        years=years_in(published),
+        venue=", ".join(publishers),
+        volume=None,
+        first_page=None,
+        texts=(),
+        notices=(),
+        retraction_checked="",
+        version=f"edition dated {published}" if published else "undated edition",
+        open_text=None,
+        bib=BibDetails(
+            entry_type="book",
+            venue_field="",
+            title=_protect_capitals(_latex_escape(_bib_title(title, subtitle))),
+            authors=tuple(_book_bib_author(name) for name in names),
+            volume=None,
+            issue=None,
+            pages=None,
+            publisher=publishers[0] if publishers else None,
+        ),
+    )
+
+
+def _names(value: object) -> tuple[str, ...]:
+    return tuple(
+        name for item in _as_list(value) if (name := _text(_as_dict(item).get("name")))
+    )
+
+
+def _book_bib_author(name: str) -> str:
+    if _GROUP_AUTHOR.search(name):
+        return _bib_organisation(name)
+    return _latex_escape(name)
+
+
+def years_in(published: str) -> tuple[int, ...]:
+    """Each year in a catalogue's free-form date, such as "Jun 09, 2003"."""
+    return tuple(dict.fromkeys(int(year) for year in _YEAR.findall(published)))
+
+
 # Comparison
 
 
@@ -1773,7 +1902,7 @@ def _check_year(cited: int, years: tuple[int, ...]) -> FieldCheck:
         return FieldCheck(
             "year", Outcome.MATCH, f"record also gives {others}" if others else ""
         )
-    return FieldCheck("year", Outcome.MISMATCH, f"record gives {others}")
+    return FieldCheck("year", Outcome.MISMATCH, f"record gives {others or 'no year'}")
 
 
 def _check_optional(name: str, cited: str | None, recorded: str | None) -> FieldCheck:
@@ -1941,11 +2070,12 @@ def _bib_fields(
 ) -> list[tuple[str, str]]:
     identifier = source.identifier
     # Identifiers are read by URL macros, so they are not escaped.
-    identifiers = (
-        [("eprint", str(identifier)), ("archivePrefix", "arXiv")]
-        if isinstance(identifier, ArxivId)
-        else [("doi", identifier)]
-    )
+    if isinstance(identifier, ArxivId):
+        identifiers = [("eprint", str(identifier)), ("archivePrefix", "arXiv")]
+    elif isinstance(identifier, Isbn):
+        identifiers = [("isbn", str(identifier))]
+    else:
+        identifiers = [("doi", identifier)]
     venue = _latex_escape(venue_name) if details.venue_field else ""
     return [
         ("author", " and ".join(details.authors)),

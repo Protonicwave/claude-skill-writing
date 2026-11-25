@@ -1349,6 +1349,16 @@ def test_client_spaces_arxiv_requests_but_not_others(network: FakeNetwork) -> No
     assert network.slept == [verify_module.ARXIV_INTERVAL_SECONDS]
 
 
+def test_client_spaces_open_library_requests_a_second_apart(
+    network: FakeNetwork,
+) -> None:
+    network.answers = [b"a", b"b"]
+    client = RegistryClient()
+    client("https://openlibrary.org/api/books?bibkeys=ISBN:1")
+    client("https://openlibrary.org/api/books?bibkeys=ISBN:2")
+    assert network.slept == [1.0]
+
+
 def test_main_prints_rows_in_input_order_when_a_later_source_finishes_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
