@@ -477,3 +477,63 @@ def test_against_accepts_a_share_of_exactly_one(tmp_path: Path) -> None:
     budget = document["models"]["opus"]["deep_research"]["gap_search_budget"]
     budget["max_share_of_rival"] = 1
     assert run_against(write_rival_iteration(tmp_path), document) == 0
+
+
+def with_unmeasured_case(document: Document) -> Document:
+    for section in document["models"].values():
+        section["cases"]["third-case"] = {
+            "total": 4,
+            "with_skill": None,
+            "without_skill": None,
+        }
+    return document
+
+
+@pytest.mark.parametrize("model", ["opus", "sonnet"])
+def test_leaves_out_a_case_with_no_reference_figures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], model: str
+) -> None:
+    reference = write_reference(tmp_path, with_unmeasured_case(reference_document()))
+    assert run_main(write_iteration(tmp_path), reference, model) == 0
+    assert "no reference figures, not compared: third-case" in capsys.readouterr().out
+
+
+def test_against_compares_a_case_with_no_reference_figures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    document = with_unmeasured_case(deep_research_document())
+    document["models"]["opus"]["deep_research"]["cases"].append("third-case")
+    iteration = write_rival_iteration(tmp_path)
+    case_dir = iteration / "opus" / "third-case"
+    write_run(case_dir, 2, 4, 5)
+    write_run(case_dir, 3, 4, 50, name="deep_research")
+    assert run_against(iteration, document) == 1
+    out = capsys.readouterr().out
+    assert "third-case scored 2 of 4, deep research 3" in out
+
+
+@pytest.mark.parametrize("arm", ["with_skill", "without_skill"])
+def test_exits_2_when_only_one_arm_lacks_figures(tmp_path: Path, arm: str) -> None:
+    document = with_unmeasured_case(reference_document())
+    document["models"]["opus"]["cases"]["third-case"][arm] = {
+        "passed": 1,
+        "spend_usd": 1,
+    }
+    reference = write_reference(tmp_path, document)
+    assert run_main(write_iteration(tmp_path), reference) == 2
+
+
+def test_exits_2_when_a_budgeted_case_has_no_reference_figures(tmp_path: Path) -> None:
+    document = with_unmeasured_case(reference_document())
+    document["models"]["opus"]["max_extra_spend"]["cases"].append("third-case")
+    reference = write_reference(tmp_path, document)
+    assert run_main(write_iteration(tmp_path), reference) == 2
+
+
+def test_exits_2_when_a_section_has_no_measured_case(tmp_path: Path) -> None:
+    document = with_unmeasured_case(reference_document())
+    for section in document["models"].values():
+        section["cases"] = {"third-case": section["cases"]["third-case"]}
+    document["models"]["opus"].pop("max_extra_spend")
+    reference = write_reference(tmp_path, document)
+    assert run_main(write_iteration(tmp_path), reference) == 2

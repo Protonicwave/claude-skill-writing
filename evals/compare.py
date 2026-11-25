@@ -18,6 +18,10 @@ less on any case, and when the gap search's extra spend (the skill's median
 spend on the budget case less its baseline_usd) exceeds max_share_of_rival of
 deep research's median spend on that case.
 
+A case whose with_skill and without_skill figures are both null has no
+reference yet: the reference comparison names it and leaves it out, and the
+deep-research comparison, which needs only its total, includes it.
+
 The run fails when a case scores below its reference, when the total score
 does not beat the model's own no-skill arm, when the extra spend over that arm
 on the budgeted cases exceeds max_extra_spend, or, for a section that names a
@@ -77,9 +81,16 @@ class DeepResearch:
 @dataclass(frozen=True, slots=True)
 class ModelReference:
     cases: dict[str, CaseReference]
+    # Cases with no reference figures yet: their number of expectations.
+    unmeasured: dict[str, int]
     budget: SpendBudget | None
     rival: str | None
     deep_research: DeepResearch | None
+
+    def total(self, name: str) -> int:
+        if name in self.unmeasured:
+            return self.unmeasured[name]
+        return self.cases[name].total
 
 
 def _object(value: object, where: object) -> dict[str, object]:
@@ -120,6 +131,12 @@ def _case(name: str, value: object, model: str) -> CaseReference:
         total=_count(record, "total", where),
         with_skill=_figures(record, "with_skill", where),
         without_skill=_figures(record, "without_skill", where),
+    )
+
+
+def _is_unmeasured(value: object) -> bool:
+    return isinstance(value, dict) and all(
+        arm in value and value[arm] is None for arm in ("with_skill", "without_skill")
     )
 
 
@@ -164,12 +181,16 @@ def _deep_research(
 
 def _model(model: str, value: object) -> ModelReference:
     section = _object(value, f"model {model}")
-    cases = {
-        name: _case(name, record, model)
-        for name, record in _object(section.get("cases"), f"{model} cases").items()
-    }
+    cases: dict[str, CaseReference] = {}
+    unmeasured: dict[str, int] = {}
+    for name, record in _object(section.get("cases"), f"{model} cases").items():
+        if _is_unmeasured(record):
+            where = f"{model} case {name}"
+            unmeasured[name] = _count(_object(record, where), "total", where)
+        else:
+            cases[name] = _case(name, record, model)
     if not cases:
-        raise ValueError(f"{model} lists no cases")
+        raise ValueError(f"{model} lists no cases with reference figures")
     budget = _budget(section, model)
     if budget is not None and not set(budget.cases) <= set(cases):
         raise ValueError(f"{model} max_extra_spend names a case it does not list")
@@ -177,7 +198,11 @@ def _model(model: str, value: object) -> ModelReference:
     if rival is not None and not isinstance(rival, str):
         raise ValueError(f"expected {model} rival to name a model, got {rival!r}")
     return ModelReference(
-        cases, budget, rival, _deep_research(section, model, set(cases))
+        cases,
+        unmeasured,
+        budget,
+        rival,
+        _deep_research(section, model, set(cases) | set(unmeasured)),
     )
 
 
@@ -202,17 +227,19 @@ def load_reference(path: Path) -> dict[str, ModelReference]:
     return models
 
 
-def _run(run: Path, case: CaseReference, prices: Prices) -> Figures:
+def _run(run: Path, expected_total: int, prices: Prices) -> Figures:
     grading = _object(_load(run / "grading.json"), run / "grading.json")
     summary = _object(grading.get("summary"), f"{run} grading summary")
     total = _count(summary, "total", run)
-    if total != case.total:
-        raise ValueError(f"{run} has {total} expectations, reference has {case.total}")
+    if total != expected_total:
+        raise ValueError(
+            f"{run} has {total} expectations, reference has {expected_total}"
+        )
     return Figures(_count(summary, "passed", run), run_spend(run, prices))
 
 
 def load_case(
-    case_dir: Path, case: CaseReference, prices: Prices, arm: str = "with_skill"
+    case_dir: Path, total: int, prices: Prices, arm: str = "with_skill"
 ) -> Figures:
     """The median score and spend of a case's runs of one arm, repeats included."""
     name = re.compile(rf"{arm}(-\d+)?")
@@ -223,7 +250,7 @@ def load_case(
     )
     if not runs:
         raise ValueError(f"{case_dir} has no {arm} run")
-    figures = [_run(run, case, prices) for run in runs]
+    figures = [_run(run, total, prices) for run in runs]
     return Figures(
         median(item.passed for item in figures), median(item.spend for item in figures)
     )
@@ -383,15 +410,13 @@ def _compare_with_deep_research(
     entry = reference.deep_research
     if entry is None:
         raise ValueError(f"{model} has no {DEEP_RESEARCH} entry in the reference")
+    totals = {name: reference.total(name) for name in entry.cases}
     skill = {}
     deep_runs = {}
     for name in entry.cases:
         case_dir = iteration / model / name
-        skill[name] = load_case(case_dir, reference.cases[name], prices)
-        deep_runs[name] = load_case(
-            case_dir, reference.cases[name], prices, DEEP_RESEARCH
-        )
-    totals = {name: reference.cases[name].total for name in entry.cases}
+        skill[name] = load_case(case_dir, totals[name], prices)
+        deep_runs[name] = load_case(case_dir, totals[name], prices, DEEP_RESEARCH)
     print("\n".join(_against_table(entry, totals, skill, deep_runs)))
     found = against_failures(entry, skill, deep_runs, totals)
     for failure in found:
@@ -425,13 +450,15 @@ def main(argv: list[str] | None = None) -> int:
             )
         section = models[args.model]
         runs = {
-            name: load_case(args.iteration / args.model / name, case, prices)
+            name: load_case(args.iteration / args.model / name, case.total, prices)
             for name, case in section.cases.items()
         }
     except (OSError, ValueError) as err:
         print(f"cannot compare: {err}", file=sys.stderr)
         return 2
     print("\n".join(_table(section, runs)))
+    if section.unmeasured:
+        print(f"no reference figures, not compared: {', '.join(section.unmeasured)}")
     found = failures(models, args.model, runs)
     for failure in found:
         print(f"FAIL: {failure}")
