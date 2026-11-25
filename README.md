@@ -71,18 +71,18 @@ uv run mypy
 uv run vulture writing/scripts install.py tests evals --min-confidence 80
 ```
 
-The eval scripts that price, hide, compare and time runs, and the gap search, need full branch coverage, and the locked dependencies are audited:
+The eval scripts that grade, price, hide, compare and time runs, and the gap search, need full branch coverage, and the locked dependencies are audited:
 
 ```
 uv run coverage run --branch --source=evals,writing/scripts -m pytest
-uv run coverage report --show-missing --fail-under=100 --include=evals/spend.py,evals/compare.py,evals/blind.py,evals/speed.py,evals/verify_timing.py,writing/scripts/gap_search.py
+uv run coverage report --show-missing --fail-under=100 --include=evals/grade.py,evals/spend.py,evals/compare.py,evals/blind.py,evals/speed.py,evals/verify_timing.py,writing/scripts/gap_search.py
 uv run coverage erase
 uv export --format pylock.toml --no-emit-project -o <scratch>/pylock.toml && uv run pip-audit --locked <scratch>
 ```
 
 ### Evals
 
-`evals/evals.json` holds twenty-two cases in skill-creator's format, with their input files in `evals/files/`. Each case lists judgement expectations, which a grader reads the output against, and programmatic checks: checker errors, word limits (counted on the prose by `check.py --max-words`, as the skill counts them), hashtag limits, banned phrases, required gap markers, the share of one-sentence paragraphs, and whether every number in the output appears in the prompt or input files. Cases 10 to 13 are ones the base model finds hard: a literature review over four real papers with two misremembered details, a methods section marked against a rubric, a reflection that must match a sample of the student's writing, and a citation to a book with no DOI. Cases 14 to 17 score the choices the skill makes for itself: reviewer comments of which one is wrong, a request that leaves its length unstated and one figure missing, an edit of one word in two places whose spend is what counts, and a rubric that overrides the skill's own style. Cases 18 to 20 score analysis and decisions the student asks for: a recommendation that one constraint in the notes rules out, results whose difference coincides with a recalibration, and an options appraisal that a handbook rule narrows. Cases 21 and 22 score breadth of search, where deep research is expected to be strong: a related-work paragraph from a project description with no papers, and an aims and novelty paragraph whose notes claim a first that published work already contradicts.
+`evals/evals.json` holds twenty-six cases in skill-creator's format, with their input files in `evals/files/`. Each case lists judgement expectations, which a grader reads the output against, and programmatic checks: checker errors, word limits (counted on the prose by `check.py --max-words`, as the skill counts them), hashtag limits, banned phrases, required gap markers, the share of one-sentence paragraphs, whether every number in the output appears in the prompt or input files, and how many of a list of known papers the output cites (`min_found`: each item lists the identifiers of one paper, and any of them counts it once). Cases 10 to 13 are ones the base model finds hard: a literature review over four real papers with two misremembered details, a methods section marked against a rubric, a reflection that must match a sample of the student's writing, and a citation to a book with no DOI. Cases 14 to 17 score the choices the skill makes for itself: reviewer comments of which one is wrong, a request that leaves its length unstated and one figure missing, an edit of one word in two places whose spend is what counts, and a rubric that overrides the skill's own style. Cases 18 to 20 score analysis and decisions the student asks for: a recommendation that one constraint in the notes rules out, results whose difference coincides with a recalibration, and an options appraisal that a handbook rule narrows. Cases 21 and 22 score breadth of search, where deep research is expected to be strong: a related-work paragraph from a project description with no papers, and an aims and novelty paragraph whose notes claim a first that published work already contradicts. Cases 23 to 26 are broad questions with no files, whose prompts state the length, citation form and date: a comparison of four products on price and security, a policy question whose jurisdiction is left open, an event whose announced dates conflict, and a literature review scored on how many of twenty papers it finds. `evals/before-research-mode.md` records the first runs of these four.
 
 Each case runs in two arms in skill-creator's layout: `with_skill` follows the skill, and `without_skill` runs the same model with no skill, which shows what the skill adds and what it costs. Both arms run on each model under test, `opus` and `sonnet`. Run each case in a fresh subagent with its model and effort set explicitly (`effort: medium` for Opus, which `evals/effort.md` chose), with no access to `evals.json`, given this brief:
 
@@ -108,7 +108,7 @@ Reply with one line: done, or failed and why. Also say whether any subagent you 
 
 For the no-skill arm, the brief speaks of a writing task rather than a skill, drops "following the skill", and replaces the skill paragraph with "Skill: none. Do not use the Skill tool, and do not open anything under <repo>/writing/ or ~/.claude/skills/." Each case directory also holds its `eval_metadata.json`. A case whose spend has varied by more than 25% between runs runs twice per arm, the second time into `<arm>-2/`, and the median of the two counts.
 
-The research cases (`cited-paragraph`, `nonexistent-citation`, `literature-review`, `book-citation`, `related-work-search` and `novelty-claim`) also run a `deep_research` arm, `deep_research-2/` and so on for repeats, in the same iteration and layout. It runs the same model with Anthropic's deep-research skill in place of this one, and `compare.py --against deep_research` measures the skill against it. Run each in a fresh subagent with its model set explicitly, given this brief:
+The research cases (`cited-paragraph`, `nonexistent-citation`, `literature-review`, `book-citation`, `related-work-search`, `novelty-claim`, `market-comparison`, `policy-question`, `current-events` and `broad-review`) also run a `deep_research` arm, `deep_research-2/` and so on for repeats, in the same iteration and layout. It runs the same model with Anthropic's deep-research skill in place of this one, and `compare.py --against deep_research` measures the skill against it. Web search is limited to 200 calls a session, shared by every agent, so run the last four one case at a time and discard a run whose transcript has a denied search ("Web search was not performed"). Run each in a fresh subagent with its model set explicitly, given this brief:
 
 ```
 You are running one test case of a research and writing comparison. Act on the request below exactly as you would for a real user.
@@ -133,8 +133,8 @@ Reply with one line: done, or failed and why. Also say whether you could spawn s
 Capture, hide and grade these runs as the others: `blind.py` hides `deep_research` runs under ids like any other, and the grade glob becomes `*/*/*_skill* */*/deep_research*`. Then:
 
 ```
-uv run python evals/compare.py evals/workspace/iteration-9 --model opus --against deep_research
-uv run python evals/compare.py evals/workspace/iteration-9 --model sonnet --against deep_research
+uv run python evals/compare.py evals/workspace/iteration-17 --model opus --against deep_research
+uv run python evals/compare.py evals/workspace/iteration-17 --model sonnet --against deep_research
 ```
 
 For each case in the model's `deep_research` entry in `evals/reference.json`, it prints the median score and spend of the `with_skill` runs beside those of the `deep_research` runs, and exits 1 when the skill scores below deep research or spends the same or more. It also prints the gap search's extra spend beside its budget: the skill's median spend on the entry's `gap_search_budget` case, less `baseline_usd` (the figure before the gap search existed), may be at most `max_share_of_rival` of deep research's median spend on that case, or the run exits 1. Spend leaves out a web search's own fee, so deep research's figure is understated.
@@ -154,7 +154,7 @@ Grade the judgement expectations blind, so the grader knows neither the arm nor 
 uv run python evals/blind.py hide evals/workspace/iteration-5 --key <path outside the iteration>
 ```
 
-Give an Opus subagent per case that case's blind folder, its prompt and expectations from `evals.json` and its input files, and nothing else; it writes each copy's grades to `grading.json` in that copy, as expectations with `text`, `passed` and `evidence`. Then map the grades back, score the programmatic checks and compare each model with the reference:
+Give an Opus subagent per case that case's blind folder (for the four broad cases, each copy's `deliverable.md` alone, because the other files show the arm), its prompt and expectations from `evals.json` and its input files, and nothing else; it writes each copy's grades to `grading.json` in that copy, as expectations with `text`, `passed` and `evidence`. Then map the grades back, score the programmatic checks and compare each model with the reference:
 
 ```
 uv run python evals/blind.py reveal evals/workspace/iteration-5 --key <the key>
@@ -163,7 +163,7 @@ uv run python evals/compare.py evals/workspace/iteration-5 --model opus
 uv run python evals/compare.py evals/workspace/iteration-5 --model sonnet
 ```
 
-`reveal` writes nothing unless every copy is graded. The grader merges its results into each run's `grading.json`, keeping the judgement grades. `compare.py` prints each case's with-skill score and spend, subagents included, beside the model's section of `evals/reference.json`, which holds the reference with-skill run and the no-skill arm. It exits 1 when a case scores below its reference, when the total score does not beat the model's no-skill arm, when the extra spend over that arm on the cases `max_extra_spend` lists exceeds its budget, or, for a section that names a `rival`, when the total score is below the rival model's no-skill arm or the spend is not below it. It exits 2 when a run, a transcript or a price is missing or malformed. The no-skill arm is run once per model: rerun it and update the reference when the model or the prices change.
+`reveal` writes nothing unless every copy is graded. The grader merges its results into each run's `grading.json`, keeping the judgement grades. `compare.py` prints each case's with-skill score and spend, subagents included, beside the model's section of `evals/reference.json`, which holds the reference with-skill run and the no-skill arm. It exits 1 when a case scores below its reference, when the total score does not beat the model's no-skill arm, when the extra spend over that arm on the cases `max_extra_spend` lists exceeds its budget, or, for a section that names a `rival`, when the total score is below the rival model's no-skill arm or the spend is not below it. It exits 2 when a run, a transcript or a price is missing or malformed. A case whose `with_skill` and `without_skill` figures are both null has no reference yet: this comparison names it and leaves it out, and `--against deep_research` includes it. The no-skill arm is run once per model: rerun it and update the reference when the model or the prices change.
 
 A skill arm that tries a variant of the skill or its settings is named for it, such as `with_skill_medium`, and is hidden, graded and compared like `with_skill`. To compare two arms on score, spend and wall time, case by case, give the arm under test, the baseline arm and the most wall time the arm may take as a share of the baseline's:
 
