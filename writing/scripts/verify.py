@@ -595,7 +595,7 @@ class RegistryClient:
         host = urllib.parse.urlsplit(url).hostname or url
         limits = self._limits(host)
         with limits.slots:
-            for attempt in range(1, MAX_ATTEMPTS + 1):
+            for attempt in range(1, MAX_ATTEMPTS + 1):  # pragma: no branch: returns
                 self._wait_turn(limits)
                 try:
                     return _get(_with_key(url, host))
@@ -616,7 +616,9 @@ class RegistryClient:
                     if attempt == MAX_ATTEMPTS:
                         raise RegistryUnavailableError(f"{host}: {err}") from err
                     self._hold(limits, _retry_wait(None, attempt))
-        raise AssertionError("the retry loop returns or raises on its last attempt")
+        raise AssertionError(  # pragma: no cover: the last attempt returns or raises
+            "the retry loop returns or raises on its last attempt"
+        )
 
     def _limits(self, host: str) -> _HostLimits:
         with self._lock:
@@ -2294,4 +2296,4 @@ def _run_checks(
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main())  # pragma: no cover: entry point; main is tested directly

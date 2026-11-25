@@ -4,6 +4,7 @@ import http.client
 import io
 import itertools
 import json
+import math
 import os
 import stat
 import sys
@@ -2948,3 +2949,54 @@ def test_main_prints_no_audit_when_the_run_stops_on_a_fault(
     )
     assert run_main_with(registry, monkeypatch, argv) == 3
     assert "Draft audit" not in capsys.readouterr().out
+
+
+# Guards on malformed input
+
+
+def test_parse_sources_rejects_an_evidence_item_that_is_not_an_object() -> None:
+    with pytest.raises(ValueError, match="each evidence item must be an object"):
+        sources(entry(evidence=["a quote on its own"]))
+
+
+def test_parse_sources_rejects_an_oversized_text_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.txt").write_text(FEYNMAN_QUOTE, encoding="utf-8")
+    monkeypatch.setattr(verify_module, "MAX_TEXT_FILE_BYTES", 10)
+    evidence = [{"claim": "x", "quote": FEYNMAN_QUOTE, "text": "a.txt"}]
+    with pytest.raises(ValueError, match=r"text file a\.txt is over 10 bytes"):
+        sources(entry(evidence=evidence), base_dir=tmp_path)
+
+
+def test_a_cached_entry_with_an_infinite_time_is_fetched_again(tmp_path: Path) -> None:
+    path = tmp_path / "c.json"
+    write_cache(path, {URL: {"fetched": math.inf, "body": encoded(b"old")}})
+    registry = FakeRegistry([("example.org", b"fresh")])
+    assert cache_over(registry, path, FakeClock())(URL) == b"fresh"
+
+
+def test_datacite_volume_given_as_a_number_matches() -> None:
+    container = {"title": "Journal", "volume": 21, "firstPage": 467}
+    verification = check({}, datacite_registry(datacite(container=container)))
+    assert outcomes(verification)["volume"] is Outcome.MATCH
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [(None, "no arXiv paper"), (b"<feed", "unreadable feed")],
+)
+def test_arxiv_answer_without_a_feed_is_unverified(
+    body: bytes | None, reason: str
+) -> None:
+    verification = check_arxiv({}, FakeRegistry([("id_list", body)]))
+    assert verification.status is Status.UNVERIFIED
+    assert reason in verification.reason
+
+
+def test_audit_reads_a_marker_that_holds_a_citation_once() -> None:
+    audit = audited("It rose 46.1 percent [CITATION NEEDED: see @a for 99.5].")
+    assert found(audit) == [
+        (1, "warning", "46.1 appears in no quote from `a`"),
+        (1, "note", "[CITATION NEEDED: see @a for 99.5]"),
+    ]
