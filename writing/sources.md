@@ -50,16 +50,17 @@ Never fall back to memory when a tool fails. In a claude.ai chat without web acc
 | Physical constants | The CODATA adjustment paper by DOI, or the NIST constants page with the adjustment year | Save the page; quote from it |
 | Standards | Body, number and year, such as IEEE 754-2019, with the title | Full text is usually paywalled: cite for existence and scope only, unless the student has the text |
 | Datasheets | Manufacturer, part number, revision, date and URL | Save the PDF the manufacturer hosts; the student checks the figure against it |
+| Web pages | Publisher, title, date given, URL and retrieval date | `verify.py` on a page saved with `save_page.py` |
 | Software | Name and version; the archived DOI (such as Zenodo) when the project gives one | The documentation for that version, saved |
 | Books | Authors, title, edition, publisher and year, all from one catalogue record of the edition cited | The catalogue record, below; the passage in a copy the student supplies or a saved preview |
 
-These go in the log by hand with the URL, the retrieval date, the edition or version and the passage. Confirm the passage is in the saved file by searching it for a distinctive phrase.
+A page saved from its own address goes in the sources file as a web source, below. Anything else, such as a book or a file with no address, goes in the log by hand with the retrieval date, the edition or version and the passage; confirm the passage is in the saved file by searching it for a distinctive phrase.
 
 `verify.py` cannot check a book. Find the work with `https://openlibrary.org/search.json?title={words}&author={surname}&fields=key,title,edition_count&limit=5`, then list its editions with `https://openlibrary.org{key}/editions.json?limit=50`, where `{key}` is the search result's `key` as given, such as `/works/OL2922155W`, which gives each edition's name, date, publishers and ISBN; `https://openlibrary.org/isbn/{ISBN}.json` reads one edition. The publisher's own page for the edition is a second record. Give an ISBN or page number only when a record or the copy read shows it. When the catalogue disagrees with the edition or year the student gave, report it as a mismatch (rule 6). A formula or figure cited to a book is CLAIM NOT CHECKED until its passage is read.
 
 ## Checking with verify.py
 
-In Claude Code, put every paper in a JSON Lines file beside the draft, one source per line, written as the draft cites it. The search may start the file with each passage it finds; give each `claim` its final wording once the draft is settled, when `check.py` alone reports no errors, the word limit included. Write and edit the file with the Write and Edit tools, not with a script that generates it:
+In Claude Code, put every paper and web page in a JSON Lines file beside the draft, one source per line, written as the draft cites it. The search may start the file with each passage it finds; give each `claim` its final wording once the draft is settled, when `check.py` alone reports no errors, the word limit included. Write and edit the file with the Write and Edit tools, not with a script that generates it:
 
 ```
 {"key": "Feynman1982", "id": "10.1007/BF02650179", "title": "Simulating physics with computers", "authors": ["Feynman"], "year": 1982, "volume": "21", "pages": "467-488", "evidence": [{"claim": "the sentence in the draft", "quote": "the passage, word for word", "text": "feynman.html"}]}
@@ -71,13 +72,13 @@ In Claude Code, put every paper in a JSON Lines file beside the draft, one sourc
 python -I "<this skill's directory>/scripts/verify.py" sources.jsonl > references-log.md
 ```
 
-For a DOI it reads the Crossref record, or the DataCite record when Crossref has none, and OpenAlex (second abstract and retraction flag); for an arXiv ID, the arXiv API for the cited and the latest version. It compares title, authors, year, volume and first page, collects retraction, withdrawal, correction and expression-of-concern notices, and looks for each quote word for word in the abstracts or the saved text. It prints a log row as each source finishes and stops checking after five minutes, reporting the rest unverified. Exit codes: 0 if every source is VERIFIED, 1 if any is not, 2 for invalid input, 3 if the run stopped on a fault (the rows printed still stand).
+For a DOI it reads the Crossref record, or the DataCite record when Crossref has none, and OpenAlex (second abstract and retraction flag); for an arXiv ID, the arXiv API for the cited and the latest version. It compares title, authors, year, volume and first page, collects retraction, withdrawal, correction and expression-of-concern notices, and looks for each quote word for word in the abstracts or the saved text. It prints a log row as each source finishes and stops checking after five minutes, reporting the rest unverified. Exit codes: 0 if every source is VERIFIED or PASSAGE FOUND, 1 if any is not, 2 for invalid input, 3 if the run stopped on a fault (the rows printed still stand).
 
 Registry responses are cached for 24 hours in `sources.cache.json` beside the sources file, so a rerun after editing the draft or adding a quote makes no repeat requests. `--refresh` fetches everything again; use it when a record may have changed, such as a new arXiv version. Standard input keeps no cache.
 
 It does not search by title, query INSPIRE-HEP or Semantic Scholar, or read DOIs registered outside Crossref and DataCite (mEDRA, JaLC); those come back UNVERIFIED. Check them by hand with the lookup order below.
 
-Act on every row that is not VERIFIED:
+Act on every row that is neither VERIFIED nor PASSAGE FOUND:
 
 - **MISMATCH**: report the field and the record's value to the student. Never edit the cited fields until they pass (rule 6).
 - **CLAIM NOT CHECKED**: find the passage in open full text and rerun, or mark the claim `[CLAIM NOT CHECKED: reason]`. When OpenAlex or arXiv knows a free copy, the claim's entry ends "full text may be at" a link: save that page, name it as the evidence's `text`, and rerun.
@@ -85,6 +86,18 @@ Act on every row that is not VERIFIED:
 - **RETRACTED**: as the table above says.
 
 A VERIFIED row can still carry a correction or expression of concern in its Retraction column: read the notice, check the quoted figure survives the correction, and tell the student. A version note such as "cited v1; latest is v7" means a figure quoted from the old version may have changed: check the latest before citing.
+
+### Web sources
+
+A page or PDF with no DOI or arXiv ID, saved with `save_page.py`, has a `url` instead of an `id`:
+
+```
+{"key": "govuk2026", "url": "https://www.gov.uk/national-minimum-wage-rates", "title": "National Minimum Wage and National Living Wage rates", "publisher": "GOV.UK", "published": null, "retrieved": "2026-11-25", "evidence": [{"claim": "the sentence in the draft", "quote": "the passage, word for word", "text": "page.txt"}]}
+```
+
+`published` is the date the page gives, as a year, month or day, or `null` when it gives none. `retrieved` is the day `save_page.py` saved it. Every quote names its saved text. `verify.py` gives PASSAGE FOUND, which passes, when each quote is in a text saved from that address on that day and unaltered since. Otherwise the row says why and is CLAIM NOT CHECKED: save the page again under another name, never edit the text or its record.
+
+PASSAGE FOUND says the page contains the words. It does not say the page is right, or check the title, publisher and date, which come from the saved text. A paper is always cited by its `id`, even when its page is saved, so that its record and retractions are checked. `--bib` leaves web sources out: write their entries from the sources file, with the address and the retrieval date.
 
 ### Auditing the draft
 
@@ -152,7 +165,7 @@ Retraction: on `https://api.crossref.org/works/{DOI}`, any `updated-by[]` entry 
 
 ## Verification log
 
-Keep a log the student can check. In Claude Code, `verify.py` writes it and it is saved beside the draft as `references-log.md`; add sources that are not papers by hand. In a chat without code execution, give it as a table after the draft. One row per source:
+Keep a log the student can check. In Claude Code, `verify.py` writes it and it is saved beside the draft as `references-log.md`; add sources it cannot read by hand. In a chat without code execution, give it as a table after the draft. One row per source:
 
 | Field | Example |
 |---|---|
@@ -165,6 +178,6 @@ Keep a log the student can check. In Claude Code, `verify.py` writes it and it i
 | Retraction | none found in Crossref and OpenAlex on 2026-11-07 |
 | Version | version of record |
 | Claims | each draft sentence that relies on it, with the passage it rests on |
-| Status | VERIFIED, CLAIM NOT CHECKED, MISMATCH, UNVERIFIED or RETRACTED |
+| Status | VERIFIED, PASSAGE FOUND, CLAIM NOT CHECKED, MISMATCH, UNVERIFIED or RETRACTED |
 
 Every query URL opens in a browser, so the student can repeat any check.
