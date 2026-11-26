@@ -51,8 +51,25 @@ In this chat the same rules apply: where to find, ranks, saved texts, the line f
    cat <angle files> > sources.jsonl; python -I "<this skill's directory>/scripts/verify.py" sources.jsonl > references-log.md
    ```
 
-2. Settle each row that is neither VERIFIED nor PASSAGE FOUND once, as `sources.md` says. A source that still fails is not used for that claim.
+2. Settle each row that is neither VERIFIED nor PASSAGE FOUND once, as `sources.md` says. A source that still fails is not used for that claim. If only a paywall stands in the way, hand the paper over, below.
 3. List the questions against their findings. A question the report cannot do without that has no answer, rests on one interested party, or has sources in unexplained conflict is a named gap. If there are any, run one second round: two researchers at 10 calls each, given the gap and what was tried, or the same calls here when one gap is small. There is no third. What is left is reported as a gap.
+
+## Hand over what is paywalled
+
+A paper that would settle a point, with no readable copy found, goes to the student, who may reach it with their own login. The report never waits for this.
+
+1. Give its line in `sources.jsonl` a `wanted`: what reading it would settle, in one line. With no passage read, its evidence is `[]`. Put these lines in order, the most decisive first, because the list keeps the first ten in the file's order.
+2. After the last change to the sources, run:
+
+   ```
+   python -I "<this skill's directory>/scripts/verify.py" sources.jsonl --access-list access.md > references-log.md
+   ```
+
+3. If Scopus, Web of Science or Google Scholar could hold what the open registries missed, add up to three search strings to the end of `access.md`, each naming its database, and say that any DOI pasted back will be checked. A rerun rewrites the file, so add them last. This reaches only what the student's access reaches.
+
+A wanted paper supports no claim until its passage is read: leave it uncited and report the point as a gap. It stays in the sources file although uncited. When the student saves a PDF beside the draft, import it with `save_page.py --file`, add the passage with `text` naming the saved file, rerun `verify.py` and revise the report.
+
+Never ask for, store or use a login, and never guess a proxy address. The student opens papers one at a time: no bulk download. Their full texts stay beside the draft, never uploaded or committed.
 
 ## Draft and audit
 
@@ -83,9 +100,9 @@ Rewrite each failing sentence down to its quote, or find the passage and rerun `
 
 ## Deliver
 
-The notes give, in order: the reading not taken, open markers and gaps, the files (`sources.jsonl`, `references-log.md`, saved texts), what was searched, then the judgement log. Where one source decides the answer, name it.
+The notes give, in order: the reading not taken, open markers and gaps, the files (`sources.jsonl`, `references-log.md`, saved texts, and `access.md` with how many papers it lists), what was searched, then the judgement log. Where one source decides the answer, name it.
 
 ## Without code or web
 
-- **No code**: use the web tools. No passage has been checked word for word, so mark the sentences the answer rests on `[CLAIM NOT CHECKED: no code to check the passage]`, end the report with one line saying so, and name the checks not run in the notes.
+- **No code**: use the web tools. No passage has been checked word for word, so mark the sentences the answer rests on `[CLAIM NOT CHECKED: no code to check the passage]`, end the report with one line saying so, and name the checks not run in the notes. List in the notes any paywalled paper worth opening, with what it would settle and `https://doi.org/<DOI>`, only where a search showed that DOI.
 - **No web either**: say that nothing could be searched, give the questions, the likely kinds of source and the search strings to use, and state nothing from memory as fact.
