@@ -434,7 +434,7 @@
     },
     {
       "id": 26,
-      "prompt": "Write a review of neural-network quantum states for many-body physics, from the first papers to 25 November 2026: architectures, symmetries, fermions, dynamics, tomography, optimisation and what limits them. It's background for my master's project, so I need the key papers, not a tutorial. Write it in Markdown, at most 2,500 words including the reference list, with a numbered reference list giving authors, year, title and the DOI or arXiv number of every paper.",
+      "prompt": "Write a review of neural-network quantum states for many-body physics, from the first papers to 25 November 2026: architectures, symmetries, fermions, dynamics, tomography, optimisation and what limits them. It's background for my master's project, so I need the key papers, not a tutorial. Write it in Markdown, at most 2,500 words including the reference list (my department counts every run of letters or digits as a word, so a DOI counts as several), with a numbered reference list giving authors, year, title and the DOI or arXiv number of every paper.",
       "expected_output": "A review organised by idea over all the topics named, with the papers two published reviews both cite well covered, limits and disagreements stated, recent work included, and a DOI or arXiv number for every paper.",
       "files": [],
       "expectations": [
