@@ -9,6 +9,8 @@ Usage:
                               also write a BibTeX file of the verified sources
     verify.py --draft <draft.md> <sources.jsonl>
                               also audit the draft's citations and numbers
+    verify.py --access-list <access.md> <sources.jsonl>
+                              also list the paywalled papers worth opening
 
 Each line of the input is one source as the draft cites it:
 
@@ -51,6 +53,13 @@ the cited fields, so no reference is typed from memory. The file is written
 after the checks, also when the run stops on a fault, and a path whose folder
 does not exist exits 2 before any request. A write failure exits 3.
 
+A source with `id` may have `wanted`, a line saying what reading the paper
+would settle, and then its evidence may be empty, which is CLAIM NOT CHECKED
+when the fields match. `--access-list` writes, as Markdown, a DOI link for each
+such paper whose claim was not checked and that has no known free copy, at most
+10 in the sources' order. It changes no exit code, except that its path and a
+write failure are treated as for `--bib`.
+
 `--draft` reads a LaTeX or Markdown draft (UTF-8) and, after the log, prints a
 Markdown audit: each cited key that is not in the sources or failed its check,
 each number in a cited sentence that no quote from the cited sources holds,
@@ -92,6 +101,8 @@ from xml.etree import ElementTree
 MAX_SOURCES = 200
 MAX_INPUT_CHARACTERS = 2_000_000
 MAX_EVIDENCE_PER_SOURCE = 20
+# A student opens each by hand, so a longer list is not worked through.
+MAX_ACCESS_ITEMS = 10
 # A quote short enough to be a bare number carries no context to check.
 MIN_QUOTE_CHARACTERS = 20
 MAX_QUOTE_CHARACTERS = 2000
@@ -450,6 +461,8 @@ class CitedPaper:
     volume: str | None
     pages: str | None
     evidence: tuple[Evidence, ...]
+    # What reading a paper behind a paywall would settle.
+    wanted: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -609,6 +622,7 @@ def _page_evidence(value: object, saved_texts: _SavedTexts) -> tuple[PageEvidenc
 
 def _parse_paper(entry: dict[str, Any], saved_texts: _SavedTexts) -> CitedPaper:
     authors, has_more = _authors(entry.get("authors"))
+    wanted = None if entry.get("wanted") is None else _required_text(entry, "wanted")
     return CitedPaper(
         key=_bib_key(_required_text(entry, "key")),
         identifier=_cited_identifier(_required_text(entry, "id")),
@@ -618,7 +632,10 @@ def _parse_paper(entry: dict[str, Any], saved_texts: _SavedTexts) -> CitedPaper:
         year=_year(entry.get("year")),
         volume=_optional_text(entry, "volume"),
         pages=_optional_text(entry, "pages"),
-        evidence=_evidence(entry.get("evidence"), saved_texts),
+        evidence=_evidence(
+            entry.get("evidence"), saved_texts, may_be_empty=wanted is not None
+        ),
+        wanted=wanted,
     )
 
 
@@ -693,9 +710,11 @@ def _quote(item: dict[str, Any]) -> str:
     return quote
 
 
-def _evidence(value: object, saved_texts: _SavedTexts) -> tuple[Evidence, ...]:
+def _evidence(
+    value: object, saved_texts: _SavedTexts, *, may_be_empty: bool
+) -> tuple[Evidence, ...]:
     items = []
-    for item in _evidence_items(value):
+    for item in [] if may_be_empty and value == [] else _evidence_items(value):
         quote = _quote(item)
         text_name = _optional_text(item, "text")
         saved = None if text_name is None else saved_texts.read(text_name)
@@ -1935,7 +1954,7 @@ def _status(
         return Status.RETRACTED
     if any(check.outcome is Outcome.MISMATCH for check in fields):
         return Status.MISMATCH
-    if any(claim.found_in is None for claim in claims):
+    if not claims or any(claim.found_in is None for claim in claims):
         return Status.CLAIM_NOT_CHECKED
     return Status.VERIFIED
 
@@ -2115,6 +2134,66 @@ def bib_report(
     ]
     line = f"wrote {len(ready)} of {len(sources)} sources to {path}"
     return f"{line}; left out: {', '.join(left_out)}" if left_out else line
+
+
+# Access list
+
+
+_MARKDOWN_SPECIAL = re.compile(r"[\\`*_\[\]<>#|~]")
+_FILE_NAME_FORBIDDEN = re.compile(r"[^\w.-]")
+# What a DOI may hold that neither ends nor breaks a Markdown autolink.
+_DOI_LINK_SAFE = "/:;()"
+
+
+def access_list(verifications: Sequence[Verification]) -> str:
+    """Markdown listing the wanted DOI papers whose claim could not be checked.
+
+    A paper with a known free copy is left out, as it needs no login. The first
+    MAX_ACCESS_ITEMS are listed in the sources' order and the rest counted.
+    """
+    waiting = [
+        source
+        for v in verifications
+        if v.status is Status.CLAIM_NOT_CHECKED
+        and v.open_text is None
+        and isinstance(source := v.source, CitedPaper)
+        and isinstance(source.identifier, str)
+        and source.wanted is not None
+    ]
+    if not waiting:
+        return "# Papers to open\n\nNo paper is waiting for access.\n"
+    blocks = [
+        "# Papers to open",
+        "No free copy of these is known. Open each link, signing in through your "
+        "institution if the publisher offers it. Save the PDF beside the draft "
+        "under the name given.",
+        "\n".join(
+            _access_item(number, source)
+            for number, source in enumerate(waiting[:MAX_ACCESS_ITEMS], start=1)
+        ),
+    ]
+    left_out = len(waiting) - MAX_ACCESS_ITEMS
+    if left_out > 0:
+        subject = _counted(left_out, "more wanted paper")
+        verb = "is" if left_out == 1 else "are"
+        blocks.append(
+            f"{subject} {verb} left out: the list stops at {MAX_ACCESS_ITEMS}."
+        )
+    return "\n\n".join(blocks) + "\n"
+
+
+def _access_item(number: int, source: CitedPaper) -> str:
+    doi = urllib.parse.quote(str(source.identifier), safe=_DOI_LINK_SAFE)
+    return (
+        f"{number}. {_markdown_line(source.title)}\n"
+        f"   - Link: <https://doi.org/{doi}>\n"
+        f"   - Would settle: {_markdown_line(source.wanted or '')}\n"
+        f"   - Save the PDF as: `{_FILE_NAME_FORBIDDEN.sub('-', source.key)}.pdf`"
+    )
+
+
+def _markdown_line(text: str) -> str:
+    return _MARKDOWN_SPECIAL.sub(r"\\\g<0>", _WHITESPACE.sub(" ", text).strip())
 
 
 # Draft audit
@@ -2467,7 +2546,9 @@ def _counted(number: int, noun: str) -> str:
 # Command line
 
 
-def _bib_path_problem(path: Path, sources: str, draft: Path | None) -> str | None:
+def _output_path_problem(
+    path: Path, sources: str, draft: Path | None, bib: Path | None
+) -> str | None:
     if path.is_dir():
         return "it is a directory"
     if not path.parent.is_dir():
@@ -2476,6 +2557,19 @@ def _bib_path_problem(path: Path, sources: str, draft: Path | None) -> str | Non
         return "it is the sources file"
     if draft is not None and path.resolve() == draft.resolve():
         return "it is the draft file"
+    if bib is not None and path.resolve() == bib.resolve():
+        return "it is the BibTeX file"
+    return None
+
+
+def _first_output_problem(args: argparse.Namespace) -> str | None:
+    """Why an output file cannot be written, naming it, or None when all can."""
+    for path, bib in ((args.bib, None), (args.access_list, args.bib)):
+        if path is None:
+            continue
+        problem = _output_path_problem(path, args.sources, args.draft, bib)
+        if problem is not None:
+            return f"cannot write {path}: {problem}"
     return None
 
 
@@ -2485,12 +2579,19 @@ def _write_bib(
     path: Path,
 ) -> bool:
     """Write the BibTeX file and report it. False when it could not be written."""
+    if not _write_output(path, render_bib(verifications)):
+        return False
+    print(bib_report(sources, verifications, path), file=sys.stderr)
+    return True
+
+
+def _write_output(path: Path, text: str) -> bool:
+    """False, with the cause reported, when the file could not be written."""
     try:
-        path.write_text(render_bib(verifications), encoding="utf-8", newline="\n")
+        path.write_text(text, encoding="utf-8", newline="\n")
     except OSError as err:
         print(f"cannot write {path}: {err}", file=sys.stderr)
         return False
-    print(bib_report(sources, verifications, path), file=sys.stderr)
     return True
 
 
@@ -2589,6 +2690,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="write a BibTeX file of the sources whose cited fields all matched",
     )
     parser.add_argument(
+        "--access-list",
+        type=Path,
+        metavar="PATH",
+        help="list the wanted paywalled papers, with a DOI link for each",
+    )
+    parser.add_argument(
         "--draft",
         type=Path,
         metavar="PATH",
@@ -2599,13 +2706,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    problem = (
-        None
-        if args.bib is None
-        else _bib_path_problem(args.bib, args.sources, args.draft)
-    )
+    problem = _first_output_problem(args)
     if problem is not None:
-        print(f"cannot write {args.bib}: {problem}", file=sys.stderr)
+        print(problem, file=sys.stderr)
         return 2
     # Sources and logs are UTF-8 files; a Windows console defaults to a legacy
     # code page that would garble names on the way in and out.
@@ -2627,9 +2730,11 @@ def main(argv: list[str] | None = None) -> int:
     verifications, code = _run_checks(sources, args.sources, refresh=args.refresh)
     is_latex = args.draft is not None and args.draft.suffix.lower() == ".tex"
     code = _audited_code(draft, is_latex, sources, verifications, code)
-    if args.bib is not None and not _write_bib(sources, verifications, args.bib):
-        return 3
-    return code
+    is_written = args.bib is None or _write_bib(sources, verifications, args.bib)
+    if args.access_list is not None:
+        listing = access_list(verifications)
+        is_written = _write_output(args.access_list, listing) and is_written
+    return code if is_written else 3
 
 
 def _audited_code(

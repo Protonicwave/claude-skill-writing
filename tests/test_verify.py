@@ -6,6 +6,7 @@ import itertools
 import json
 import math
 import os
+import re
 import stat
 import sys
 import threading
@@ -2452,6 +2453,263 @@ def test_main_bib_write_failure_prints_one_line_and_exits_3(
     assert len(lines) == 1
     assert lines[0].startswith(f"cannot write {bib}")
     assert bib.read_text(encoding="utf-8") == "kept"
+
+
+# Access list
+
+
+def wanted_line(key: str, **fields: object) -> str:
+    """A source whose paper is wanted, with no passage read yet."""
+    paper = {
+        "key": key,
+        "id": f"10.1000/{key}",
+        "wanted": f"settles {key}",
+        "evidence": [],
+    }
+    return json.dumps(entry(**{**paper, **fields}))
+
+
+def listed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lines: Sequence[str],
+    registry: FakeRegistry,
+) -> str:
+    """The access list a run over these sources writes."""
+    (tmp_path / "refs.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    out = tmp_path / "access.md"
+    argv = [str(tmp_path / "refs.jsonl"), "--access-list", str(out)]
+    run_main_with(registry, monkeypatch, argv)
+    return out.read_text(encoding="utf-8")
+
+
+def listed_links(text: str) -> list[str]:
+    return re.findall(r"<(https://[^>]+)>", text)
+
+
+def test_main_access_list_gives_link_reason_and_file_name_in_input_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [wanted_line("second"), wanted_line("first:2019")]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    assert listed_links(text) == [
+        "https://doi.org/10.1000/second",
+        "https://doi.org/10.1000/first:2019",
+    ]
+    assert (
+        "1. Simulating Physics with Computers\n"
+        "   - Link: <https://doi.org/10.1000/second>\n"
+        "   - Would settle: settles second\n"
+        "   - Save the PDF as: `second.pdf`\n"
+    ) in text
+    assert "`first-2019.pdf`" in text
+
+
+def test_main_access_list_lists_a_wanted_paper_whose_quote_was_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quote = {"claim": "x", "quote": "a passage that no abstract holds at all"}
+    lines = [wanted_line("closed", evidence=[quote])]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    assert listed_links(text) == ["https://doi.org/10.1000/closed"]
+
+
+def test_main_access_list_leaves_out_papers_not_worth_opening(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preprint = wanted_line(
+        "preprint",
+        id="1706.03762",
+        title="Attention Is All You Need",
+        authors=["Vaswani", "Shazeer", "Parmar"],
+        year=2017,
+        volume=None,
+        pages=None,
+    )
+    lines = [
+        wanted_line("readable"),
+        wanted_line("wrong", year=1990),
+        wanted_line("retracted"),
+        wanted_line("gone"),
+        preprint,
+        json.dumps(entry(key="unwanted", id="10.1000/unwanted", year=1982)),
+        json.dumps(entry(key="verified", id="10.1000/verified", wanted="read")),
+        wanted_line("closed"),
+    ]
+    registry = FakeRegistry(
+        [
+            ("crossref.org/works/10.1000/gone", None),
+            ("api.datacite.org", None),
+            (
+                "crossref.org/works/10.1000/retracted",
+                crossref(**notices(("retraction", "10.1000/notice"))),
+            ),
+            (
+                "openalex.org/works/doi:10.1000/readable",
+                openalex(oa_url="https://example.org/free.pdf"),
+            ),
+            ("export.arxiv.org", atom(version=1, summary="No match here.")),
+            ("api.crossref.org", crossref()),
+            ("api.openalex.org", openalex()),
+        ]
+    )
+    text = listed(tmp_path, monkeypatch, lines, registry)
+    assert listed_links(text) == ["https://doi.org/10.1000/closed"]
+
+
+@pytest.mark.parametrize(
+    ("wanted_count", "left_out_line"),
+    [
+        (10, None),
+        (11, "1 more wanted paper is left out: the list stops at 10."),
+        (13, "3 more wanted papers are left out: the list stops at 10."),
+    ],
+)
+def test_main_access_list_keeps_the_first_ten_and_counts_the_rest(
+    wanted_count: int,
+    left_out_line: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keys = [f"p{n:02d}" for n in range(wanted_count)]
+    lines = [wanted_line(key) for key in keys]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    assert listed_links(text) == [f"https://doi.org/10.1000/{k}" for k in keys[:10]]
+    if left_out_line is None:
+        assert "left out" not in text
+    else:
+        assert left_out_line in text
+
+
+def test_main_access_list_says_when_no_paper_is_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [json.dumps(entry())]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    assert "No paper is waiting for access." in text
+    assert listed_links(text) == []
+
+
+def test_main_access_list_escapes_markdown_in_titles_reasons_and_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    line = wanted_line(
+        "x",
+        id="10.1000/a(1)<2>",
+        title="On [x] and *y*",
+        wanted="whether a_b\n<holds> `now`",
+    )
+    registry = doi_registry(crossref(title=["On [x] and *y*"]))
+    text = listed(tmp_path, monkeypatch, [line], registry)
+    assert r"1. On \[x\] and \*y\*" + "\n" in text
+    assert r"Would settle: whether a\_b \<holds\> \`now\`" + "\n" in text
+    assert listed_links(text) == ["https://doi.org/10.1000/a(1)%3C2%3E"]
+
+
+@pytest.mark.parametrize(
+    ("cited", "expected_code"),
+    [(wanted_line("closed"), 1), (json.dumps(entry(wanted="more detail")), 0)],
+    ids=["claim not checked", "verified"],
+)
+def test_main_access_list_leaves_the_exit_code_unchanged(
+    cited: str,
+    expected_code: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(cited, encoding="utf-8")
+    argv = [str(tmp_path / "refs.jsonl")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == expected_code
+    argv += ["--access-list", str(tmp_path / "access.md")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == expected_code
+
+
+def test_main_wanted_source_with_no_quote_is_claim_not_checked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(wanted_line("closed"), encoding="utf-8")
+    argv = [str(tmp_path / "refs.jsonl")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == 1
+    assert "| not checked | CLAIM NOT CHECKED |" in capsys.readouterr().out
+
+
+def test_main_empty_evidence_without_wanted_exits_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(
+        json.dumps(entry(evidence=[])), encoding="utf-8"
+    )
+    argv = [str(tmp_path / "refs.jsonl")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == 2
+
+
+@pytest.mark.parametrize("wanted", ["", "  ", 7, ["x"]])
+def test_main_wanted_that_gives_no_reason_exits_2(
+    wanted: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(
+        json.dumps(entry(wanted=wanted)), encoding="utf-8"
+    )
+    argv = [str(tmp_path / "refs.jsonl")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == 2
+    assert "'wanted'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("out_argument", "problem"),
+    [
+        ("refs.jsonl", "it is the sources file"),
+        ("./draft.md", "it is the draft file"),
+        ("./refs.bib", "it is the BibTeX file"),
+        ("missing/access.md", "does not exist"),
+        (".", "it is a directory"),
+    ],
+)
+def test_main_access_list_path_clash_exits_2_before_any_request(
+    out_argument: str,
+    problem: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sources_text = json.dumps(entry())
+    (tmp_path / "refs.jsonl").write_text(sources_text, encoding="utf-8")
+    (tmp_path / "draft.md").write_text("Draft text.", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    registry = doi_registry()
+    argv = ["refs.jsonl", "--draft", "draft.md", "--bib", "refs.bib"]
+    argv += ["--access-list", out_argument]
+    assert run_main_with(registry, monkeypatch, argv) == 2
+    assert registry.requested == []
+    assert problem in capsys.readouterr().err
+    assert (tmp_path / "refs.jsonl").read_text(encoding="utf-8") == sources_text
+    assert (tmp_path / "draft.md").read_text(encoding="utf-8") == "Draft text."
+
+
+def test_main_access_list_write_failure_exits_3_and_still_writes_the_bib(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(json.dumps(entry()), encoding="utf-8")
+    out = tmp_path / "access.md"
+    out.write_text("kept", encoding="utf-8")
+    out.chmod(stat.S_IREAD)
+    if os.access(out, os.W_OK):
+        pytest.skip("this account can write to read-only files")
+    bib = tmp_path / "refs.bib"
+    argv = [str(tmp_path / "refs.jsonl"), "--bib", str(bib), "--access-list", str(out)]
+    try:
+        assert run_main_with(doi_registry(), monkeypatch, argv) == 3
+    finally:
+        out.chmod(stat.S_IREAD | stat.S_IWRITE)
+    assert f"cannot write {out}" in capsys.readouterr().err
+    assert bib.read_text(encoding="utf-8").startswith("@misc{Feynman1982,")
 
 
 # Draft audit
