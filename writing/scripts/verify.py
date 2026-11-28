@@ -2221,14 +2221,17 @@ def access_list(verifications: Sequence[Verification]) -> str:
     ]
     if not waiting:
         return "# Papers to open\n\nNo paper is waiting for access.\n"
+    listed = waiting[:MAX_ACCESS_ITEMS]
     blocks = [
         "# Papers to open",
         "No free copy of these is known. Open each link, signing in through your "
         "institution if the publisher offers it. Save the PDF beside the draft "
         "under the name given.",
         "\n".join(
-            _access_item(number, source)
-            for number, source in enumerate(waiting[:MAX_ACCESS_ITEMS], start=1)
+            _access_item(number, source, pdf_name)
+            for number, (source, pdf_name) in enumerate(
+                zip(listed, _pdf_names(listed), strict=True), start=1
+            )
         ),
     ]
     left_out = len(waiting) - MAX_ACCESS_ITEMS
@@ -2241,13 +2244,32 @@ def access_list(verifications: Sequence[Verification]) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
-def _access_item(number: int, source: CitedPaper) -> str:
+def _pdf_names(sources: Sequence[CitedPaper]) -> list[str]:
+    """A file name per source from its key, made unique by a counted suffix.
+
+    Keys that differ only in characters a file name cannot hold, such as
+    smith:2020 and smith/2020, would otherwise share one name.
+    """
+    taken: set[str] = set()
+    names = []
+    for source in sources:
+        stem = _FILE_NAME_FORBIDDEN.sub("-", source.key)
+        name, count = f"{stem}.pdf", 1
+        while name in taken:
+            count += 1
+            name = f"{stem}-{count}.pdf"
+        taken.add(name)
+        names.append(name)
+    return names
+
+
+def _access_item(number: int, source: CitedPaper, pdf_name: str) -> str:
     doi = urllib.parse.quote(str(source.identifier), safe=_DOI_LINK_SAFE)
     return (
         f"{number}. {_markdown_line(source.title)}\n"
         f"   - Link: <https://doi.org/{doi}>\n"
         f"   - Would settle: {_markdown_line(source.wanted or '')}\n"
-        f"   - Save the PDF as: `{_FILE_NAME_FORBIDDEN.sub('-', source.key)}.pdf`"
+        f"   - Save the PDF as: `{pdf_name}`"
     )
 
 

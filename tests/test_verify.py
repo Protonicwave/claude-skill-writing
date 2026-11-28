@@ -2617,6 +2617,15 @@ def test_main_access_list_gives_link_reason_and_file_name_in_input_order(
     assert "`first-2019.pdf`" in text
 
 
+def test_main_access_list_gives_keys_that_share_a_file_name_names_of_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [wanted_line("a:b"), wanted_line("a-b-2"), wanted_line("a/b")]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    names = re.findall(r"Save the PDF as: `([^`]+)`", text)
+    assert names == ["a-b.pdf", "a-b-2.pdf", "a-b-3.pdf"]
+
+
 def test_main_access_list_lists_a_wanted_paper_whose_quote_was_not_found(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
