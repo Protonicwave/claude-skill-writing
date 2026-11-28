@@ -1056,7 +1056,12 @@ def test_arxiv_malformed_dates_are_skipped_not_fatal() -> None:
 
 
 def test_arxiv_unreachable_is_unverified() -> None:
-    registry = FakeRegistry([("arxiv.org", RegistryUnavailableError("HTTP 503"))])
+    registry = FakeRegistry(
+        [
+            ("arxiv.org", RegistryUnavailableError("HTTP 503")),
+            ("api.datacite.org", RegistryUnavailableError("HTTP 503")),
+        ]
+    )
     assert check_arxiv({}, registry).status is Status.UNVERIFIED
 
 
