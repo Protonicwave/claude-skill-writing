@@ -249,9 +249,13 @@ def _phrases_found(phrases: tuple[str, ...], text: str) -> list[str]:
 def _is_cited(aliases: tuple[str, ...], text: str) -> bool:
     """Whether any alias appears as a whole identifier, arXiv version allowed."""
     # Underscores are Markdown emphasis here, so they do not extend an identifier.
+    # A ".", "/" or "-" followed by a letter or digit continues a longer DOI, such
+    # as a paper's within its proceedings'; one followed by anything else ends it.
     return any(
         re.search(
-            rf"(?<![^\W_]){re.escape(alias)}(?:v\d+)?(?![^\W_])", text, re.IGNORECASE
+            rf"(?<![^\W_]){re.escape(alias)}(?:v\d+)?(?![^\W_]|[./-][^\W_])",
+            text,
+            re.IGNORECASE,
         )
         for alias in aliases
     )

@@ -111,6 +111,13 @@ def test_min_found_counts_each_item_once_at_whole_identifiers(
     assert scored(MinFound(2, PAPERS), deliverable) is expected
 
 
+def test_min_found_does_not_count_a_longer_doi_that_starts_with_an_alias() -> None:
+    proceedings = (("10.1145/3292500",),)
+    paper = "https://doi.org/10.1145/3292500.3330701"
+    assert scored(MinFound(1, proceedings), paper) is False
+    assert scored(MinFound(1, proceedings), "See doi:10.1145/3292500. Then") is True
+
+
 def test_min_found_names_the_count_and_the_items_missed() -> None:
     result = score(MinFound(2, PAPERS), "arXiv:1606.02318", INPUTS)
     assert "1 of 3" in result.evidence
