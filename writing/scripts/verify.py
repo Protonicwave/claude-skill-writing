@@ -238,6 +238,12 @@ _WITHDRAWN = re.compile(r"^\s*withdrawn\b|\b(?:has been|is|was) withdrawn\b", re
 _ARXIV_VERSION = re.compile(r"v(\d+)$")
 # A year, month or day, as ISO 8601 writes them.
 _PUBLISHED = re.compile(r"^\d{4}(?:-\d{2}(?:-\d{2})?)?$")
+# What pads each form _PUBLISHED accepts to its first day, by its length.
+_PUBLISHED_PADDING = {
+    len("YYYY"): "-01-01",
+    len("YYYY-MM"): "-01",
+    len("YYYY-MM-DD"): "",
+}
 _WHITESPACE = re.compile(r"\s+")
 # "p." or "pp." before a page; a bare letter is part of an article number (P04005).
 _PAGE_PREFIX = re.compile(r"^\s*pp?(?:\.\s*|\s+)", re.IGNORECASE)
@@ -594,8 +600,7 @@ def _published(entry: dict[str, Any]) -> str | None:
         return None
     if isinstance(value, str) and _PUBLISHED.match(value):
         with contextlib.suppress(ValueError):
-            # A year or month is padded to its first day to be a whole date.
-            date.fromisoformat(value + "-01-01"[len(value) - YEAR_DIGITS :])
+            date.fromisoformat(value + _PUBLISHED_PADDING[len(value)])
             return value
     raise ValueError(
         f"field 'published' must be YYYY, YYYY-MM, YYYY-MM-DD or null, got {value!r}"
