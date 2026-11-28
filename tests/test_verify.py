@@ -1065,6 +1065,88 @@ def test_arxiv_unreachable_is_unverified() -> None:
     assert check_arxiv({}, registry).status is Status.UNVERIFIED
 
 
+def attention_datacite(**changes: object) -> bytes:
+    """DataCite's record of the arXiv DOI of "Attention is all you need"."""
+    fields: dict[str, object] = {
+        "titles": [{"title": "Attention Is All You Need"}],
+        "creators": [
+            {"familyName": surname, "givenName": "A."}
+            for surname in ("Vaswani", "Shazeer", "Parmar")
+        ],
+        "publicationYear": 2017,
+        "container": None,
+        "publisher": "arXiv",
+        "descriptions": [{"description": ATTENTION_V7, "descriptionType": "Abstract"}],
+        "types": {"resourceTypeGeneral": "Preprint"},
+    }
+    fields.update(changes)
+    return datacite(**fields)
+
+
+def arxiv_refused(record: bytes | Exception | None) -> FakeRegistry:
+    """arXiv refuses every request; DataCite answers `record`."""
+    return FakeRegistry(
+        [
+            ("export.arxiv.org", RegistryUnavailableError("HTTP 429")),
+            ("api.datacite.org/dois/10.48550/arxiv.1706.03762", record),
+        ]
+    )
+
+
+def test_arxiv_refused_is_checked_against_its_datacite_record() -> None:
+    verification = check_arxiv({}, arxiv_refused(attention_datacite()))
+    assert verification.status is Status.VERIFIED
+    assert verification.claims[0].found_in == "abstract (DataCite)"
+    assert verification.venue == "arXiv"
+    assert "versions and withdrawal not checked" in verification.version
+    assert verification.open_text == "https://arxiv.org/abs/1706.03762"
+
+
+def test_arxiv_refused_datacite_mismatch_is_reported() -> None:
+    registry = arxiv_refused(attention_datacite(publicationYear=2016))
+    verification = check_arxiv({}, registry)
+    assert verification.status is Status.MISMATCH
+    assert outcomes(verification)["year"] is Outcome.MISMATCH
+
+
+def test_arxiv_refused_bib_keeps_the_submitted_latex_title() -> None:
+    record = attention_datacite(titles=[{"title": "The $J_1$-$J_2$ model & more"}])
+    bib = check_arxiv({"title": "The $J_1$-$J_2$ model & more"}, arxiv_refused(record))
+    assert bib.bib is not None
+    assert bib.bib.entry_type == "misc"
+    assert bib.bib.title == r"The $J_1$-$J_2$ model \& more"
+    assert bib.bib.publisher is None
+
+
+@pytest.mark.parametrize(
+    ("record", "reason"),
+    [
+        (None, "no DataCite record"),
+        (RegistryUnavailableError("HTTP 503"), "DataCite unavailable (HTTP 503)"),
+        (b"not json", "DataCite returned an unreadable record"),
+        (b'{"data": {}}', "DataCite returned an unreadable record (no attributes)"),
+    ],
+)
+def test_arxiv_refused_without_a_datacite_record_is_unverified(
+    record: bytes | Exception | None, reason: str
+) -> None:
+    verification = check_arxiv({}, arxiv_refused(record))
+    assert verification.status is Status.UNVERIFIED
+    assert "arXiv unavailable (HTTP 429)" in verification.reason
+    assert reason in verification.reason
+
+
+def test_arxiv_refused_with_a_cited_version_is_not_read_from_datacite() -> None:
+    # DataCite holds one abstract for every version, so it cannot back a quote
+    # from the version cited.
+    registry = FakeRegistry(
+        [("export.arxiv.org", RegistryUnavailableError("HTTP 429"))]
+    )
+    verification = check_arxiv({"id": "arXiv:1706.03762v1"}, registry)
+    assert verification.status is Status.UNVERIFIED
+    assert all("datacite" not in url for url in registry.requested)
+
+
 # Log
 
 
@@ -1295,6 +1377,31 @@ def test_client_gives_up_at_once_on_a_registry_out_of_budget_for_hours(
         RegistryClient()(CROSSREF_URL)
     assert network.slept == []
     assert len(network.urls) == 1
+
+
+def test_client_sends_nothing_more_to_a_host_that_rate_limited_every_attempt(
+    network: FakeNetwork,
+) -> None:
+    refusals: list[bytes | Exception] = [http_error(429)] * verify_module.MAX_ATTEMPTS
+    network.answers = [*refusals, b"other"]
+    client = RegistryClient()
+    with pytest.raises(RegistryUnavailableError, match="HTTP 429"):
+        client(CROSSREF_URL)
+    with pytest.raises(RegistryUnavailableError, match="HTTP 429"):
+        client(CROSSREF_URL + "/again")
+    assert len(network.urls) == verify_module.MAX_ATTEMPTS
+    assert client("https://api.datacite.org/dois/x") == b"other"
+
+
+def test_client_keeps_asking_a_host_that_failed_without_rate_limiting(
+    network: FakeNetwork,
+) -> None:
+    refusals: list[bytes | Exception] = [http_error(503)] * verify_module.MAX_ATTEMPTS
+    network.answers = [*refusals, b"back"]
+    client = RegistryClient()
+    with pytest.raises(RegistryUnavailableError, match="HTTP 503"):
+        client(CROSSREF_URL)
+    assert client(CROSSREF_URL) == b"back"
 
 
 def test_client_sends_the_openalex_key_to_openalex_alone(

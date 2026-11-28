@@ -152,6 +152,7 @@ OPENALEX_HOST = "api.openalex.org"
 ARXIV_DOI_PREFIX = "10.48550/arxiv."
 
 _HTTP_NOT_FOUND = 404
+_HTTP_TOO_MANY_REQUESTS = 429
 _RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
 # Crossref notice types after which the work must not be cited for its content.
 _RETRACTING_NOTICES = frozenset({"retraction", "withdrawal", "removal"})
@@ -259,6 +260,7 @@ _TYPOGRAPHY = str.maketrans(
 )
 ATOM = "{http://www.w3.org/2005/Atom}"
 _ARXIV_NS = "{http://arxiv.org/schemas/atom}"
+_ARXIV_UNAVAILABLE = "arXiv unavailable"
 _OPENSEARCH = "{http://a9.com/-/spec/opensearch/1.1/}"
 
 
@@ -829,17 +831,25 @@ class RegistryClient:
     that host. OpenAlex requests carry the key in OPENALEX_KEY_VARIABLE when
     it is set. Returns the body, or None for HTTP 404. Raises
     RegistryUnavailableError when the registry cannot answer within
-    MAX_ATTEMPTS, or asks for a wait of OUT_OF_BUDGET_SECONDS or more.
+    MAX_ATTEMPTS, or asks for a wait of OUT_OF_BUDGET_SECONDS or more. A
+    host that gave up on HTTP 429 gets no further requests from this client,
+    because each one would spend more of the budget it has run out of.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._hosts: dict[str, _HostLimits] = {}
+        self._rate_limited_hosts: set[str] = set()
 
     def __call__(self, url: str) -> bytes | None:
         host = urllib.parse.urlsplit(url).hostname or url
         limits = self._limits(host)
         with limits.slots:
+            with self._lock:
+                if host in self._rate_limited_hosts:
+                    raise RegistryUnavailableError(
+                        f"{host}: HTTP 429 earlier in this run"
+                    )
             for attempt in range(1, MAX_ATTEMPTS + 1):  # pragma: no branch: returns
                 self._wait_turn(limits)
                 try:
@@ -853,6 +863,9 @@ class RegistryClient:
                         or attempt == MAX_ATTEMPTS
                         or (asked is not None and asked >= OUT_OF_BUDGET_SECONDS)
                     ):
+                        if err.code == _HTTP_TOO_MANY_REQUESTS:
+                            with self._lock:
+                                self._rate_limited_hosts.add(host)
                         raise RegistryUnavailableError(
                             f"{host}: HTTP {err.code}"
                         ) from err
@@ -1131,14 +1144,28 @@ def _look_up_doi(doi: Doi, fetch: Fetch) -> Record | Missing:
 
 def _look_up_datacite(quoted_doi: str, fetch: Fetch) -> Record | Missing:
     """Look up a DOI Crossref does not know. Every reason names both registries."""
-    url = DATACITE_DOIS + quoted_doi
+    record = _datacite_lookup(
+        DATACITE_DOIS + quoted_doi,
+        fetch,
+        why_datacite="no Crossref record",
+        not_found="no Crossref or DataCite record for this DOI",
+    )
+    if isinstance(record, Missing):
+        return record
+    return _with_openalex(record, OPENALEX_WORKS + quoted_doi + OPENALEX_FIELDS, fetch)
+
+
+def _datacite_lookup(
+    url: str, fetch: Fetch, *, why_datacite: str, not_found: str
+) -> Record | Missing:
+    """DataCite's record at url; each failure's reason starts with why_datacite."""
     try:
         body = fetch(url)
     except RegistryUnavailableError as err:
-        return Missing(url, f"no Crossref record; DataCite unavailable ({err})")
+        return Missing(url, f"{why_datacite}; DataCite unavailable ({err})")
     if body is None:
-        return Missing(url, "no Crossref or DataCite record for this DOI")
-    unreadable = "no Crossref record; DataCite returned an unreadable record"
+        return Missing(url, not_found)
+    unreadable = f"{why_datacite}; DataCite returned an unreadable record"
     try:
         data = _as_dict(_load_json(body)).get("data")
     except ValueError as err:
@@ -1146,8 +1173,7 @@ def _look_up_datacite(quoted_doi: str, fetch: Fetch) -> Record | Missing:
     attributes = _as_dict(data).get("attributes")
     if not isinstance(attributes, dict):
         return Missing(url, f"{unreadable} (no attributes)")
-    record = _datacite_record(url, attributes)
-    return _with_openalex(record, OPENALEX_WORKS + quoted_doi + OPENALEX_FIELDS, fetch)
+    return _datacite_record(url, attributes)
 
 
 def _datacite_record(url: str, attributes: dict[str, Any]) -> Record:
@@ -1539,6 +1565,8 @@ def _look_up_arxiv(arxiv: ArxivId, fetch: Fetch) -> Record | Missing:
     latest_url = ARXIV_QUERY + arxiv.base
     latest = _arxiv_entry(latest_url, fetch)
     if isinstance(latest, Missing):
+        if latest.reason.startswith(_ARXIV_UNAVAILABLE) and arxiv.version is None:
+            return _arxiv_from_datacite(arxiv, latest.reason, fetch)
         return latest
     cited, url = latest, latest_url
     if arxiv.version is not None and arxiv.version != latest.version:
@@ -1550,11 +1578,42 @@ def _look_up_arxiv(arxiv: ArxivId, fetch: Fetch) -> Record | Missing:
     return _arxiv_record(url, arxiv.base, cited, latest)
 
 
+def _arxiv_from_datacite(arxiv: ArxivId, why: str, fetch: Fetch) -> Record | Missing:
+    """The record of arXiv's DOI for the paper, for when arXiv cannot answer.
+
+    DataCite holds one abstract for all versions, so this is used only when
+    no version is cited, and the record says versions were not compared.
+    """
+    quoted = urllib.parse.quote(ARXIV_DOI_PREFIX + arxiv.base, safe="/")
+    record = _datacite_lookup(
+        DATACITE_DOIS + quoted,
+        fetch,
+        why_datacite=why,
+        not_found=f"{why}; no DataCite record",
+    )
+    if isinstance(record, Missing):
+        return record
+    title = record.titles[0] if record.titles else ""
+    return replace(
+        record,
+        venue="arXiv",
+        version=f"{why}: DataCite record, versions and withdrawal not checked",
+        open_text=f"{ARXIV_ABS}{arxiv.base}",
+        bib=replace(
+            record.bib,
+            entry_type="misc",
+            venue_field="",
+            title=_arxiv_bib_title(title),
+            publisher=None,
+        ),
+    )
+
+
 def _arxiv_entry(url: str, fetch: Fetch) -> ArxivEntry | Missing:
     try:
         body = fetch(url)
     except RegistryUnavailableError as err:
-        return Missing(url, f"arXiv unavailable ({err})")
+        return Missing(url, f"{_ARXIV_UNAVAILABLE} ({err})")
     if body is None:
         return Missing(url, "no arXiv paper with this identifier")
     try:
