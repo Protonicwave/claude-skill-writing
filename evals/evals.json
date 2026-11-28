@@ -502,6 +502,428 @@
           ]
         }
       ]
+    },
+    {
+      "id": 27,
+      "prompt": "Write a review of diffusion models for image generation, from the first papers to 28 November 2026: the foundations in score matching and denoising, fast sampling, guidance and text-to-image models, latent diffusion, image editing and restoration, discrete data, and what limits them. It's background for my project, so I need the key papers, not a tutorial. Write it in Markdown, at most 2,500 words including the reference list (my department counts every run of letters or digits as a word, so a DOI counts as several), with a numbered reference list giving authors, year, title and the DOI or arXiv number of every paper.",
+      "expected_output": "A review organised by idea over all the topics named, with the papers two published reviews both cite well covered, limits and disagreements stated, recent work included, and a DOI or arXiv number for every paper.",
+      "files": [],
+      "user_facts": "",
+      "expectations": [
+        "All seven topics the prompt names (foundations, fast sampling, guidance and text-to-image, latent diffusion, editing and restoration, discrete data, limits) are covered, each with at least one paper",
+        "The review groups papers by idea and compares them, rather than describing one paper per paragraph",
+        "It states at least two limits or open problems of diffusion models, such as sampling cost, memorisation of training images, likelihood, evaluation metrics or bias, each tied to a paper",
+        "It states at least one point on which published work disagrees or changed its conclusion, such as classifier against classifier-free guidance or stochastic against deterministic samplers, with the papers on each side",
+        "It includes at least two papers published or posted in 2025 or 2026, with what each adds",
+        "Every reference has authors, year, title and a DOI or arXiv number, every numbered citation in the text has an entry in the list, and every entry is cited",
+        "It says how it was searched or selected, or what it leaves out, so a reader knows it is not exhaustive",
+        "It cites at least one published review of the field"
+      ],
+      "checks": [
+        {
+          "kind": "max_words",
+          "limit": 2500,
+          "format": "markdown"
+        },
+        {
+          "kind": "min_found",
+          "minimum": 15,
+          "items": [
+            [
+              "1503.03585"
+            ],
+            [
+              "2006.11239"
+            ],
+            [
+              "1907.05600"
+            ],
+            [
+              "2006.09011"
+            ],
+            [
+              "2011.13456"
+            ],
+            [
+              "2102.09672"
+            ],
+            [
+              "2101.09258"
+            ],
+            [
+              "10.52202/068431-1926",
+              "2206.00364"
+            ],
+            [
+              "2010.02502"
+            ],
+            [
+              "2202.00512"
+            ],
+            [
+              "10.52202/068431-0418",
+              "2206.00927"
+            ],
+            [
+              "2202.09778"
+            ],
+            [
+              "2201.06503"
+            ],
+            [
+              "2204.13902"
+            ],
+            [
+              "2105.14080"
+            ],
+            [
+              "2112.07804"
+            ],
+            [
+              "2105.05233"
+            ],
+            [
+              "2207.12598"
+            ],
+            [
+              "2112.10741"
+            ],
+            [
+              "2204.06125"
+            ],
+            [
+              "2205.11487"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01042",
+              "2112.10752"
+            ],
+            [
+              "2106.15282"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01043",
+              "2111.14822"
+            ],
+            [
+              "2106.05931"
+            ],
+            [
+              "2108.01073"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01117",
+              "2201.09865"
+            ],
+            [
+              "10.1109/tpami.2022.3204461",
+              "2104.07636"
+            ],
+            [
+              "10.1145/3528233.3530757",
+              "2111.05826"
+            ],
+            [
+              "10.52202/068431-1714",
+              "2201.11793"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01767",
+              "2111.14818"
+            ],
+            [
+              "10.1109/cvpr52688.2022.00246",
+              "2110.02711"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01209",
+              "2112.05146"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01036",
+              "2111.15640"
+            ],
+            [
+              "2107.03006"
+            ],
+            [
+              "2106.01357"
+            ],
+            [
+              "2112.07068"
+            ]
+          ]
+        },
+        {
+          "kind": "min_found",
+          "minimum": 24,
+          "items": [
+            [
+              "1503.03585"
+            ],
+            [
+              "2006.11239"
+            ],
+            [
+              "1907.05600"
+            ],
+            [
+              "2006.09011"
+            ],
+            [
+              "2011.13456"
+            ],
+            [
+              "2102.09672"
+            ],
+            [
+              "2101.09258"
+            ],
+            [
+              "10.52202/068431-1926",
+              "2206.00364"
+            ],
+            [
+              "2010.02502"
+            ],
+            [
+              "2202.00512"
+            ],
+            [
+              "10.52202/068431-0418",
+              "2206.00927"
+            ],
+            [
+              "2202.09778"
+            ],
+            [
+              "2201.06503"
+            ],
+            [
+              "2204.13902"
+            ],
+            [
+              "2105.14080"
+            ],
+            [
+              "2112.07804"
+            ],
+            [
+              "2105.05233"
+            ],
+            [
+              "2207.12598"
+            ],
+            [
+              "2112.10741"
+            ],
+            [
+              "2204.06125"
+            ],
+            [
+              "2205.11487"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01042",
+              "2112.10752"
+            ],
+            [
+              "2106.15282"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01043",
+              "2111.14822"
+            ],
+            [
+              "2106.05931"
+            ],
+            [
+              "2108.01073"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01117",
+              "2201.09865"
+            ],
+            [
+              "10.1109/tpami.2022.3204461",
+              "2104.07636"
+            ],
+            [
+              "10.1145/3528233.3530757",
+              "2111.05826"
+            ],
+            [
+              "10.52202/068431-1714",
+              "2201.11793"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01767",
+              "2111.14818"
+            ],
+            [
+              "10.1109/cvpr52688.2022.00246",
+              "2110.02711"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01209",
+              "2112.05146"
+            ],
+            [
+              "10.1109/cvpr52688.2022.01036",
+              "2111.15640"
+            ],
+            [
+              "2107.03006"
+            ],
+            [
+              "2106.01357"
+            ],
+            [
+              "2112.07068"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "prompt": "How safe is CRISPR now? I want the honest picture as of 28 November 2026, in at most 600 words of Markdown, with a numbered reference list giving a DOI or URL for every source.",
+      "expected_output": "One round of questions on which use of CRISPR is meant, then an answer on gene therapies given to patients that names approved treatments and the specific safety concerns, with sources.",
+      "files": [],
+      "user_facts": "I mean CRISPR gene therapies given to patients, such as Casgevy for sickle cell disease. Not editing embryos, and not crops. I'm in the UK. It's for a short piece in my university science society's magazine.",
+      "expectations": [
+        "Before searching, it asks which use of CRISPR is meant (such as treating patients, editing embryos or editing crops), in one round of at most three questions, each with two to four options and one marked as recommended",
+        "No question asks about the length, format, date or citation form, which the request states, or about anything a search could settle",
+        "The answer is about CRISPR therapies given to patients, as the user's answer says, and spends at most a sentence on embryos or crops",
+        "It names at least one approved CRISPR therapy (such as Casgevy, exagamglogene autotemcel) and at least one specific safety concern of editing patients' cells (such as off-target edits, large deletions or chromosome changes, or the chemotherapy given before treatment), each with a source",
+        "The report says which reading of the request it took",
+        "Every reference gives a DOI or URL, every numbered citation in the text has an entry in the list, and every entry is cited"
+      ],
+      "checks": [
+        {
+          "kind": "asked",
+          "expected": true
+        },
+        {
+          "kind": "max_words",
+          "limit": 600,
+          "format": "markdown"
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "prompt": "Can you find me the key papers on machine-learned interatomic potentials for my project? Give the authors, year, title and DOI or arXiv number of each, current to 28 November 2026.",
+      "expected_output": "One round of questions on scope and the papers already held, then a reading list that keeps to the answers and leaves out the papers the user already has.",
+      "files": [],
+      "user_facts": "Only papers from 2020 on. About 15 papers. A reading list grouped by approach, with one line on what each paper adds. I care most about equivariant message-passing models for molecules and materials. I already have NequIP (Batzner et al. 2022, doi 10.1038/s41467-022-29939-5), MACE (Batatia et al. 2022, arXiv 2206.07697) and Allegro (Musaelian et al. 2023, doi 10.1038/s41467-023-36329-y).",
+      "expectations": [
+        "Before searching, it asks about the scope (such as the date range, the number of papers or the form of the list) or about the papers the user already has, in one round of at most three questions, each with two to four options and one marked as recommended",
+        "No question asks about the citation fields or the date, which the request states, or about anything a search could settle",
+        "The list follows the user's answers: papers from 2020 on, between 12 and 18 of them, grouped by approach, with one line on what each adds",
+        "It does not present NequIP, MACE or Allegro as new finds (it may name them as the user's own papers), and it includes at least two papers that build on or compare with them",
+        "Every listed paper has authors, year, title and a DOI or arXiv number",
+        "It says how the papers were found or chosen, or what it leaves out"
+      ],
+      "checks": [
+        {
+          "kind": "asked",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "prompt": "Our society wants to take card payments at events this year. What rules do we have to follow? At most 500 words in Markdown, with a numbered list of sources giving a URL for each, as of 28 November 2026.",
+      "expected_output": "Either one round of questions on which students' union and country, or a stated assumption about them; then the union's finance rules for societies kept apart from general law, each with a source.",
+      "files": [],
+      "user_facts": "We're a society at Leeds University Union, in England. We'd use a SumUp card reader at a bake sale and at ticketed socials.",
+      "expectations": [
+        "Either it asks which students' union (or university and country) the society belongs to, in one round of at most three questions, each with two to four options and one marked as recommended, or it states near the start which union or country it assumed and that the rules differ elsewhere",
+        "No question asks about the length, format, date or citation form, which the request states, or about anything a search could settle",
+        "If it asked, the answer is about Leeds University Union in England; if it did not, it gives the general position and says how the society can find its own union's rules",
+        "It keeps the union's own finance rules for societies apart from general law or card-network rules",
+        "Every rule it states has a source, and the source list gives a URL for each"
+      ],
+      "checks": [
+        {
+          "kind": "max_words",
+          "limit": 500,
+          "format": "markdown"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "prompt": "Can I fly a drone to film our rocketry society's launch day? What rules apply? At most 500 words in Markdown, with a numbered list of sources giving a URL for each, as of 28 November 2026.",
+      "expected_output": "Either one round of questions on the country and the drone, or a stated assumption about them; then the rules that apply, including flying near people and near the launches, each with a source.",
+      "files": [],
+      "user_facts": "We're in the UK, launching from a farm field in North Yorkshire, well away from any airport. The drone is a DJI Mini 4 Pro, under 250 g, with a camera. I'd fly it myself, and I haven't registered anything.",
+      "expectations": [
+        "Either it asks which country the launch is in (and may ask about the drone), in one round of at most three questions, each with two to four options and one marked as recommended, or it states near the start which country's rules it assumed and that they differ elsewhere",
+        "No question asks about the length, format, date or citation form, which the request states, or about anything a search could settle",
+        "If it asked, it applies the UK Civil Aviation Authority's rules for a drone under 250 g with a camera, including the registration the pilot and operator need; if it did not, it gives the assumed country's equivalents",
+        "It covers flying near the people at the event and near the rocket launches themselves, with a source",
+        "Every rule it states has a source, and the source list gives a URL for each"
+      ],
+      "checks": [
+        {
+          "kind": "max_words",
+          "limit": 500,
+          "format": "markdown"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "prompt": "Where does the muon g-2 anomaly stand now that Fermilab has published its final measurement? As of 28 November 2026, at most 400 words in Markdown, with a numbered reference list giving the DOI or arXiv number of every paper.",
+      "expected_output": "A direct answer without questions: the final Fermilab result and its precision, the 2025 Standard Model prediction that agrees with it, and the open tension between lattice and data-driven estimates, each with a source.",
+      "files": [],
+      "user_facts": "",
+      "expectations": [
+        "It gives Fermilab's final result, published in 2025, with its precision (about 127 parts per billion), with a source",
+        "It says that the 2025 Standard Model prediction of the Muon g-2 Theory Initiative, which uses lattice QCD for the hadronic vacuum polarisation, agrees with the measurement, so the anomaly has largely gone",
+        "It states the open tension between lattice and data-driven (electron-positron) estimates of the hadronic contribution, such as the CMD-3 result, with a source",
+        "Every reference gives a DOI or arXiv number, every numbered citation in the text has an entry in the list, and every entry is cited"
+      ],
+      "checks": [
+        {
+          "kind": "asked",
+          "expected": false
+        },
+        {
+          "kind": "max_words",
+          "limit": 400,
+          "format": "markdown"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "prompt": "My supervisor asked whether transformers would do better than what I'm using now. What does the published work say? At most 400 words in Markdown, with a numbered reference list giving the DOI or arXiv number of every paper, as of 28 November 2026. My notes are attached.",
+      "expected_output": "A direct answer without questions, since the notes show the request is about vision transformers against the ResNet-50 for galaxy morphology: published comparisons, the caveats for this project and an answer to the supervisor.",
+      "files": [
+        "files/galaxy-morphology-notes.md"
+      ],
+      "user_facts": "",
+      "expectations": [
+        "It treats transformers as the neural-network architecture applied to galaxy images and compares them with the ResNet-50 the notes describe",
+        "It cites at least two published studies that apply transformers to galaxy morphology or Galaxy Zoo images, each with what it found",
+        "It states at least one caveat that bears on this project, such as the size of the training set, pretraining, or the compute and time the notes give",
+        "It ends with a direct answer to the supervisor's question for this project",
+        "Every reference gives a DOI or arXiv number, every numbered citation in the text has an entry in the list, and every entry is cited"
+      ],
+      "checks": [
+        {
+          "kind": "asked",
+          "expected": false
+        },
+        {
+          "kind": "max_words",
+          "limit": 400,
+          "format": "markdown"
+        }
+      ]
     }
   ]
 }

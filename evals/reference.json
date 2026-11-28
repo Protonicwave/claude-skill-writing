@@ -316,6 +316,41 @@
           "total": 11,
           "with_skill": null,
           "without_skill": null
+        },
+        "diffusion-sweep": {
+          "total": 11,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "crispr-safety": {
+          "total": 8,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "potentials-sweep": {
+          "total": 7,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "card-payments": {
+          "total": 6,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "drone-rules": {
+          "total": 6,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "muon-g2": {
+          "total": 6,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "galaxy-transformers": {
+          "total": 7,
+          "with_skill": null,
+          "without_skill": null
         }
       },
       "deep_research": {
@@ -329,7 +364,14 @@
           "market-comparison",
           "policy-question",
           "current-events",
-          "broad-review"
+          "broad-review",
+          "diffusion-sweep",
+          "crispr-safety",
+          "potentials-sweep",
+          "card-payments",
+          "drone-rules",
+          "muon-g2",
+          "galaxy-transformers"
         ],
         "gap_search_budget": {
           "case": "literature-review",
@@ -602,6 +644,41 @@
           "total": 11,
           "with_skill": null,
           "without_skill": null
+        },
+        "diffusion-sweep": {
+          "total": 11,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "crispr-safety": {
+          "total": 8,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "potentials-sweep": {
+          "total": 7,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "card-payments": {
+          "total": 6,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "drone-rules": {
+          "total": 6,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "muon-g2": {
+          "total": 6,
+          "with_skill": null,
+          "without_skill": null
+        },
+        "galaxy-transformers": {
+          "total": 7,
+          "with_skill": null,
+          "without_skill": null
         }
       },
       "deep_research": {
@@ -615,7 +692,14 @@
           "market-comparison",
           "policy-question",
           "current-events",
-          "broad-review"
+          "broad-review",
+          "diffusion-sweep",
+          "crispr-safety",
+          "potentials-sweep",
+          "card-payments",
+          "drone-rules",
+          "muon-g2",
+          "galaxy-transformers"
         ],
         "gap_search_budget": {
           "case": "literature-review",
