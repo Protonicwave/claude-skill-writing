@@ -45,7 +45,7 @@ In this chat the same rules apply: where to find, ranks, saved texts, the line f
 
 ## Check, then look once more
 
-1. Join the files into `sources.jsonl` and verify them before drafting, with a 10-minute timeout:
+1. Join the files into `sources.jsonl` with one line per DOI, arXiv ID, ISBN or address: where two angles saved the same source, keep the first key, move the other's evidence onto it and cite that key, because `verify.py` refuses a source listed twice. Verify them before drafting, with a 10-minute timeout:
 
    ```
    cat <angle files> > sources.jsonl; python -I "<this skill's directory>/scripts/verify.py" sources.jsonl > references-log.md
