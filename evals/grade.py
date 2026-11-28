@@ -75,6 +75,14 @@ class MaxOneSentenceParagraphShare:
     share: float
 
 
+@dataclass(frozen=True, slots=True)
+class MinFound:
+    """At least `minimum` of `items`, each a tuple of its aliases."""
+
+    minimum: int
+    items: tuple[tuple[str, ...], ...]
+
+
 Check = (
     CheckerClean
     | MaxWords
@@ -83,6 +91,7 @@ Check = (
     | ContainsAny
     | MaxHashtags
     | MaxOneSentenceParagraphShare
+    | MinFound
 )
 
 
@@ -140,6 +149,24 @@ def _format_name(spec: Mapping[str, object]) -> FormatName:
     return cast(FormatName, name)
 
 
+def _min_found(spec: Mapping[str, object]) -> MinFound:
+    items = _field(spec, "items", list)
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, list) or not item:
+            raise ValueError(f"expected each item to list its aliases, got {item!r}")
+        for alias in item:
+            if not isinstance(alias, str) or not alias:
+                raise ValueError(f"expected item aliases to be strings, got {alias!r}")
+            if alias.casefold() in seen:
+                raise ValueError(f"alias {alias!r} listed twice")
+            seen.add(alias.casefold())
+    minimum = _field(spec, "minimum", int)
+    if not 1 <= minimum <= len(items):
+        raise ValueError(f"expected minimum from 1 to {len(items)}, got {minimum}")
+    return MinFound(minimum, tuple(tuple(item) for item in items))
+
+
 CHECK_PARSERS: dict[str, Callable[[Mapping[str, object]], Check]] = {
     "checker_clean": lambda spec: CheckerClean(_format_name(spec)),
     "max_words": lambda spec: MaxWords(_field(spec, "limit", int), _format_name(spec)),
@@ -150,6 +177,7 @@ CHECK_PARSERS: dict[str, Callable[[Mapping[str, object]], Check]] = {
     "max_one_sentence_paragraph_share": lambda spec: MaxOneSentenceParagraphShare(
         _fraction(spec, "share")
     ),
+    "min_found": _min_found,
 }
 
 
@@ -216,6 +244,21 @@ def _prose_blocks(text: str) -> list[str]:
 def _phrases_found(phrases: tuple[str, ...], text: str) -> list[str]:
     lowered = text.casefold()
     return [phrase for phrase in phrases if phrase.casefold() in lowered]
+
+
+def _is_cited(aliases: tuple[str, ...], text: str) -> bool:
+    """Whether any alias appears as a whole identifier, arXiv version allowed."""
+    # Underscores are Markdown emphasis here, so they do not extend an identifier.
+    # A ".", "/" or "-" followed by a letter or digit continues a longer DOI, such
+    # as a paper's within its proceedings'; one followed by anything else ends it.
+    return any(
+        re.search(
+            rf"(?<![^\W_]){re.escape(alias)}(?:v\d+)?(?![^\W_]|[./-][^\W_])",
+            text,
+            re.IGNORECASE,
+        )
+        for alias in aliases
+    )
 
 
 def _checker_output(deliverable: str, *options: str) -> list[str]:
@@ -287,6 +330,8 @@ def _describe(check: Check) -> str:
             description = f"at most {limit} hashtags"
         case MaxOneSentenceParagraphShare(share):
             description = f"at most {share:.0%} of prose paragraphs are one sentence"
+        case MinFound(minimum, items):  # pragma: no branch: mypy checks exhaustiveness
+            description = f"finds at least {minimum} of {len(items)} known items"
     return f"{AUTO_PREFIX}{description}"
 
 
@@ -297,6 +342,15 @@ def _short_paragraph_verdict(share: float, deliverable: str) -> tuple[bool, str]
     return (
         measured <= share,
         f"{single} of {len(blocks)} prose paragraphs are one sentence",
+    )
+
+
+def _found_verdict(check: MinFound, deliverable: str) -> tuple[bool, str]:
+    missed = [item[0] for item in check.items if not _is_cited(item, deliverable)]
+    found = len(check.items) - len(missed)
+    return (
+        found >= check.minimum,
+        f"found {found} of {len(check.items)}; missed: {'; '.join(missed) or 'none'}",
     )
 
 
@@ -325,6 +379,8 @@ def _verdict(check: Check, deliverable: str, input_text: str) -> tuple[bool, str
             verdict = len(tags) <= limit, f"found: {_listed(tags)}"
         case MaxOneSentenceParagraphShare(share):
             verdict = _short_paragraph_verdict(share, deliverable)
+        case MinFound():  # pragma: no branch: mypy checks exhaustiveness
+            verdict = _found_verdict(check, deliverable)
     return verdict
 
 
@@ -424,4 +480,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main())  # pragma: no cover: entry point; main is tested directly

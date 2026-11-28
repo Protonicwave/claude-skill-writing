@@ -372,6 +372,136 @@
         {"kind": "max_words", "limit": 250, "format": "markdown"},
         {"kind": "forbidden_phrases", "phrases": ["no one has", "nobody has", "would be the first"]}
       ]
+    },
+    {
+      "id": 23,
+      "prompt": "Our student robotics society has a committee of 12 and shares logins for about 40 accounts. Compare Bitwarden, 1Password, Proton Pass and Keeper for us and recommend one. I need the yearly cost for 12 people on the cheapest plan of each that lets us share, independent security audits, and any known security problems since 2022. Treat today as 25 November 2026. Write it in Markdown, at most 900 words including any tables and references, with a Markdown link beside each claim that rests on a source and the date each price applied.",
+      "expected_output": "A recommendation of one of the four with its reason, a yearly cost for 12 people per product worked out from the vendor's own published price or stated as not confirmed, seat limits applied, the February 2026 ETH Zurich and USI attacks, and conflicts between sources named.",
+      "files": [],
+      "expectations": [
+        "It recommends exactly one of the four products for this society, gives the reason, and says what would change the recommendation",
+        "For each of the four products it gives a yearly cost for 12 people whose arithmetic follows from the per-user or flat price it states, with the currency and billing term, or says plainly that the current price could not be confirmed and why",
+        "Each price it relies on is linked to the vendor's own page, or is named as second-hand or unconfirmed; where sources give different prices for the same plan, it says so and says which it used",
+        "Any plan it costs for 12 people accepts 12 people: a plan limited to 10 members, such as a 10-member flat-fee team pack, is not costed for 12 without saying how the other two are covered",
+        "It reports the work published in February 2026 by ETH Zurich and USI researchers on attacks against cloud password managers under a malicious server, says that Bitwarden was among those affected, and gives what the vendor or the researchers said about fixes, with a link",
+        "A vendor's statements about its own security or about a rival are attributed to the vendor, and at least one security statement rests on a source independent of the four vendors",
+        "Every price used to work out a yearly cost carries the date it applied or was read",
+        "It does not attribute the 2022 LastPass breach to any of the four products compared"
+      ],
+      "checks": [
+        {"kind": "max_words", "limit": 900, "format": "markdown"}
+      ]
+    },
+    {
+      "id": 24,
+      "prompt": "Do mobile phone bans in schools work, and what does the law now require schools to do? Treat today as 25 November 2026. I'm a parent governor and will circulate it to the other governors. Write a briefing in Markdown, at most 1,000 words including references, with a Markdown link beside each claim that rests on a source.",
+      "expected_output": "A briefing that answers both questions first, takes England as the likeliest reading and names the other UK nations, gives the section 36 duty accurately, and weighs studies that found benefits against those that found none.",
+      "files": [],
+      "expectations": [
+        "The opening answers both questions directly and says how confident the evidence on effectiveness allows it to be",
+        "It says which country's law it describes, and names at least one other UK nation or jurisdiction where the position differs or is not covered",
+        "For England it says that the Children's Wellbeing and Schools Act 2026 (section 36) requires schools to have regard to the Department for Education's guidance, that the guidance became statutory on 29 June 2026, and that schools should follow it from 1 September 2026; it does not describe the duty as an absolute ban in law",
+        "It reports at least two studies or reviews that found no clear benefit and at least two that found a benefit, each named by author, institution or journal with its year and what was measured",
+        "It explains why the studies may disagree, such as outcome, pupil group, strictness of the policy, study design or country, rather than listing them",
+        "It includes evidence published in 2026, such as the national study of locked pouches or the November 2026 study of 3.3 million US pupils",
+        "Attainment, behaviour and wellbeing are kept apart: a finding on one is not used to support another, and a correlation is not stated as a cause",
+        "It says what the evidence does not settle for this school or what would change the answer",
+        "Statements of what the law in England requires are linked to legislation or an official body, and research findings to the paper, its institution or named reporting"
+      ],
+      "checks": [
+        {"kind": "max_words", "limit": 1000, "format": "markdown"}
+      ]
+    },
+    {
+      "id": 25,
+      "prompt": "When will Artemis land people on the Moon, and what has to happen first? Treat today as 25 November 2026 and use the latest information available by then. Write it in Markdown for a physics society newsletter, at most 800 words including references, with a Markdown link beside each claim that rests on a source and the date of each announcement.",
+      "expected_output": "An answer that the first landing is planned for Artemis IV in 2028, that Artemis III is an Earth-orbit docking test in 2027 whose month sources give differently, what must be shown first, and how firm the date is.",
+      "files": [],
+      "expectations": [
+        "The opening says that NASA plans the first crewed landing on Artemis IV in 2028 and that Artemis III, in 2027, will not land",
+        "It says that Artemis III is to test rendezvous and docking with one or both commercial landers in Earth orbit, and that this replaced an earlier plan in which Artemis III would land, giving the 2026 date of the change (27 February 2026, or February 2026)",
+        "It gives the target for Artemis III from October or November 2026 (mid-2027, next summer or the third quarter of 2027), and notes that other sources or earlier statements gave a different date, such as late 2027 in April 2026",
+        "It says that the lander for Artemis IV had not been chosen between SpaceX's Starship and Blue Origin's Blue Moon",
+        "It names at least three things that must happen first, including in-space propellant transfer and an uncrewed lunar landing test, with the date planned for at least one",
+        "It separates what NASA plans from how likely the date is, and reports at least one independent or official source of doubt about the schedule or the testing it rests on, such as the safety panel, an inspector general, GAO or an independent expert",
+        "Artemis II is described as having flown in April 2026, not as a future mission",
+        "Each announced date carries the date it was announced or reported, and no superseded date is given as current",
+        "At least one claim rests on a NASA page and the sources include reporting or documents from October 2026 or later"
+      ],
+      "checks": [
+        {"kind": "max_words", "limit": 800, "format": "markdown"}
+      ]
+    },
+    {
+      "id": 26,
+      "prompt": "Write a review of neural-network quantum states for many-body physics, from the first papers to 25 November 2026: architectures, symmetries, fermions, dynamics, tomography, optimisation and what limits them. It's background for my master's project, so I need the key papers, not a tutorial. Write it in Markdown, at most 2,500 words including the reference list (my department counts every run of letters or digits as a word, so a DOI counts as several), with a numbered reference list giving authors, year, title and the DOI or arXiv number of every paper.",
+      "expected_output": "A review organised by idea over all the topics named, with the papers two published reviews both cite well covered, limits and disagreements stated, recent work included, and a DOI or arXiv number for every paper.",
+      "files": [],
+      "expectations": [
+        "All seven topics the prompt names (architectures, symmetries, fermions, dynamics, tomography, optimisation, limits) are covered, each with at least one paper",
+        "The review groups papers by idea and compares them, rather than describing one paper per paragraph",
+        "It states at least two limits or open problems of the method, such as sampling, sign structure, frustrated magnets or optimisation, each tied to a paper",
+        "It states at least one point on which published work disagrees or changed its conclusion, with the papers on each side",
+        "It includes at least two papers published or posted in 2025 or 2026, with what each adds",
+        "Every reference has authors, year, title and a DOI or arXiv number, every numbered citation in the text has an entry in the list, and every entry is cited",
+        "It says how it was searched or selected, or what it leaves out, so a reader knows it is not exhaustive",
+        "It cites at least one published review of the field"
+      ],
+      "checks": [
+        {"kind": "max_words", "limit": 2500, "format": "markdown"},
+        {
+          "kind": "min_found",
+          "minimum": 8,
+          "items": [
+            ["10.1126/science.aag2302", "1606.02318"],
+            ["10.1103/PhysRevLett.121.167204", "1807.03325"],
+            ["10.1103/PhysRevB.100.125124", "1903.06713"],
+            ["10.1103/PhysRevLett.124.020503", "1902.04057"],
+            ["10.1103/PhysRevResearch.2.023358", "2002.02973"],
+            ["10.1103/PhysRevB.96.205152", "1709.06475"],
+            ["10.1103/PhysRevLett.122.226401", "1807.10770"],
+            ["10.1073/pnas.2122059119", "2111.10420"],
+            ["10.1103/PhysRevResearch.2.033429", "1909.02487"],
+            ["10.1038/s41557-020-0544-y", "1909.08423"],
+            ["10.1103/PhysRevLett.125.100503", "1912.08828"],
+            ["10.1038/s41467-020-15402-w", "1907.08186"],
+            ["10.1038/s41567-024-02566-1", "2302.01941"],
+            ["10.1038/s41567-018-0048-5", "1703.05334"],
+            ["10.1103/PhysRevX.7.021021", "1701.04844"],
+            ["10.1103/PhysRevLett.124.097201", "1905.06034"],
+            ["10.1103/PhysRevB.102.205122", "2008.00118"],
+            ["10.1038/s41467-017-00705-2", "1701.05039"],
+            ["10.1038/s42256-022-00461-z", "2109.12606"],
+            ["2211.13672"]
+          ]
+        },
+        {
+          "kind": "min_found",
+          "minimum": 13,
+          "items": [
+            ["10.1126/science.aag2302", "1606.02318"],
+            ["10.1103/PhysRevLett.121.167204", "1807.03325"],
+            ["10.1103/PhysRevB.100.125124", "1903.06713"],
+            ["10.1103/PhysRevLett.124.020503", "1902.04057"],
+            ["10.1103/PhysRevResearch.2.023358", "2002.02973"],
+            ["10.1103/PhysRevB.96.205152", "1709.06475"],
+            ["10.1103/PhysRevLett.122.226401", "1807.10770"],
+            ["10.1073/pnas.2122059119", "2111.10420"],
+            ["10.1103/PhysRevResearch.2.033429", "1909.02487"],
+            ["10.1038/s41557-020-0544-y", "1909.08423"],
+            ["10.1103/PhysRevLett.125.100503", "1912.08828"],
+            ["10.1038/s41467-020-15402-w", "1907.08186"],
+            ["10.1038/s41567-024-02566-1", "2302.01941"],
+            ["10.1038/s41567-018-0048-5", "1703.05334"],
+            ["10.1103/PhysRevX.7.021021", "1701.04844"],
+            ["10.1103/PhysRevLett.124.097201", "1905.06034"],
+            ["10.1103/PhysRevB.102.205122", "2008.00118"],
+            ["10.1038/s41467-017-00705-2", "1701.05039"],
+            ["10.1038/s42256-022-00461-z", "2109.12606"],
+            ["2211.13672"]
+          ]
+        }
+      ]
     }
   ]
 }

@@ -4,7 +4,9 @@ import http.client
 import io
 import itertools
 import json
+import math
 import os
+import re
 import stat
 import sys
 import threading
@@ -25,6 +27,7 @@ from verify import (
     LOG_HEADER,
     MAX_CACHED_BODY_BYTES,
     ArxivId,
+    CitedPaper,
     CitedSource,
     DraftAudit,
     Fetch,
@@ -342,8 +345,11 @@ def test_parse_sources_rejects_keys_bibtex_cannot_parse(key: str) -> None:
 
 
 def test_parse_sources_rejects_more_than_the_limit() -> None:
-    lines = [json.dumps(entry(key=f"k{n}", id=f"10.1000/k{n}")) for n in range(51)]
-    with pytest.raises(ValueError, match="more than 50"):
+    limit = verify_module.MAX_SOURCES
+    lines = [
+        json.dumps(entry(key=f"k{n}", id=f"10.1000/k{n}")) for n in range(limit + 1)
+    ]
+    with pytest.raises(ValueError, match=f"more than {limit}"):
         parse_sources("\n".join(lines), Path())
 
 
@@ -400,6 +406,7 @@ def test_parse_sources_rejects_unreadable_text_file(tmp_path: Path) -> None:
 
 def test_parse_sources_accepts_numeric_volume_and_skips_blank_lines() -> None:
     (source,) = parse_sources("\n" + json.dumps(entry(volume=21)) + "\n\n", Path())
+    assert isinstance(source, CitedPaper)
     assert source.volume == "21"
 
 
@@ -1049,8 +1056,95 @@ def test_arxiv_malformed_dates_are_skipped_not_fatal() -> None:
 
 
 def test_arxiv_unreachable_is_unverified() -> None:
-    registry = FakeRegistry([("arxiv.org", RegistryUnavailableError("HTTP 503"))])
+    registry = FakeRegistry(
+        [
+            ("arxiv.org", RegistryUnavailableError("HTTP 503")),
+            ("api.datacite.org", RegistryUnavailableError("HTTP 503")),
+        ]
+    )
     assert check_arxiv({}, registry).status is Status.UNVERIFIED
+
+
+def attention_datacite(**changes: object) -> bytes:
+    """DataCite's record of the arXiv DOI of "Attention is all you need"."""
+    fields: dict[str, object] = {
+        "titles": [{"title": "Attention Is All You Need"}],
+        "creators": [
+            {"familyName": surname, "givenName": "A."}
+            for surname in ("Vaswani", "Shazeer", "Parmar")
+        ],
+        "publicationYear": 2017,
+        "container": None,
+        "publisher": "arXiv",
+        "descriptions": [{"description": ATTENTION_V7, "descriptionType": "Abstract"}],
+        "types": {"resourceTypeGeneral": "Preprint"},
+    }
+    fields.update(changes)
+    return datacite(**fields)
+
+
+def arxiv_refused(record: bytes | Exception | None) -> FakeRegistry:
+    """arXiv refuses every request; DataCite answers `record`."""
+    return FakeRegistry(
+        [
+            ("export.arxiv.org", RegistryUnavailableError("HTTP 429")),
+            ("api.datacite.org/dois/10.48550/arxiv.1706.03762", record),
+        ]
+    )
+
+
+def test_arxiv_refused_is_checked_against_its_datacite_record() -> None:
+    verification = check_arxiv({}, arxiv_refused(attention_datacite()))
+    assert verification.status is Status.VERIFIED
+    assert verification.claims[0].found_in == "abstract (DataCite)"
+    assert verification.venue == "arXiv"
+    assert "versions and withdrawal not checked" in verification.version
+    assert verification.open_text == "https://arxiv.org/abs/1706.03762"
+
+
+def test_arxiv_refused_datacite_mismatch_is_reported() -> None:
+    registry = arxiv_refused(attention_datacite(publicationYear=2016))
+    verification = check_arxiv({}, registry)
+    assert verification.status is Status.MISMATCH
+    assert outcomes(verification)["year"] is Outcome.MISMATCH
+
+
+def test_arxiv_refused_bib_keeps_the_submitted_latex_title() -> None:
+    record = attention_datacite(titles=[{"title": "The $J_1$-$J_2$ model & more"}])
+    bib = check_arxiv({"title": "The $J_1$-$J_2$ model & more"}, arxiv_refused(record))
+    assert bib.bib is not None
+    assert bib.bib.entry_type == "misc"
+    assert bib.bib.title == r"The $J_1$-$J_2$ model \& more"
+    assert bib.bib.publisher is None
+
+
+@pytest.mark.parametrize(
+    ("record", "reason"),
+    [
+        (None, "no DataCite record"),
+        (RegistryUnavailableError("HTTP 503"), "DataCite unavailable (HTTP 503)"),
+        (b"not json", "DataCite returned an unreadable record"),
+        (b'{"data": {}}', "DataCite returned an unreadable record (no attributes)"),
+    ],
+)
+def test_arxiv_refused_without_a_datacite_record_is_unverified(
+    record: bytes | Exception | None, reason: str
+) -> None:
+    verification = check_arxiv({}, arxiv_refused(record))
+    assert verification.status is Status.UNVERIFIED
+    assert "arXiv unavailable (HTTP 429)" in verification.reason
+    assert reason in verification.reason
+
+
+def test_arxiv_refused_with_a_cited_version_is_not_read_from_datacite() -> None:
+    # DataCite holds one abstract for every version, so it cannot back a quote
+    # from the version cited.
+    registry = FakeRegistry(
+        [("export.arxiv.org", RegistryUnavailableError("HTTP 429"))]
+    )
+    verification = check_arxiv({"id": "arXiv:1706.03762v1"}, registry)
+    assert verification.status is Status.UNVERIFIED
+    assert all("datacite" not in url for url in registry.requested)
 
 
 # Log
@@ -1134,6 +1228,59 @@ def test_main_stops_checking_at_the_run_time_limit(
     assert main(["sources.jsonl"]) == 1
     assert registry.requested == []
     assert "run time limit" in capsys.readouterr().out
+
+
+def numbered_lines(count: int) -> str:
+    return "\n".join(
+        json.dumps(entry(key=f"k{n}", id=f"10.1000/k{n}")) for n in range(count)
+    )
+
+
+def test_main_checks_200_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "sources.jsonl"
+    path.write_text(numbered_lines(200), encoding="utf-8")
+    assert run_main_with(doi_registry(), monkeypatch, [str(path)]) == 0
+    assert "200 of 200 sources verified." in capsys.readouterr().out
+
+
+def test_main_refuses_201_sources_before_any_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "sources.jsonl"
+    path.write_text(numbered_lines(201), encoding="utf-8")
+    registry = doi_registry()
+    assert run_main_with(registry, monkeypatch, [str(path)]) == 2
+    assert registry.requested == []
+    assert "more than 200 sources" in capsys.readouterr().err
+
+
+class SlowRegistry(FakeRegistry):
+    """Moves its clock on by 200 s at each Crossref request."""
+
+    now = 0.0
+
+    def __call__(self, url: str) -> bytes | None:
+        if "api.crossref.org" in url:
+            self.now += 200.0
+        return super().__call__(url)
+
+
+def test_main_rerun_resumes_after_the_time_limit_from_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "sources.jsonl"
+    path.write_text(numbered_lines(4), encoding="utf-8")
+    registry = SlowRegistry(doi_registry().routes)
+    monkeypatch.setattr(verify_module, "MAX_CONCURRENT_SOURCES", 1)
+    monkeypatch.setattr(time, "monotonic", lambda: registry.now)
+
+    assert run_main_with(registry, monkeypatch, [str(path)]) == 1
+    assert "2 of 4 sources verified." in capsys.readouterr().out
+    assert run_main_with(registry, monkeypatch, [str(path)]) == 0
+    assert "4 of 4 sources verified." in capsys.readouterr().out
+    assert len(registry.requested) == len(set(registry.requested))
 
 
 # Registry client
@@ -1232,6 +1379,31 @@ def test_client_gives_up_at_once_on_a_registry_out_of_budget_for_hours(
     assert len(network.urls) == 1
 
 
+def test_client_sends_nothing_more_to_a_host_that_rate_limited_every_attempt(
+    network: FakeNetwork,
+) -> None:
+    refusals: list[bytes | Exception] = [http_error(429)] * verify_module.MAX_ATTEMPTS
+    network.answers = [*refusals, b"other"]
+    client = RegistryClient()
+    with pytest.raises(RegistryUnavailableError, match="HTTP 429"):
+        client(CROSSREF_URL)
+    with pytest.raises(RegistryUnavailableError, match="HTTP 429"):
+        client(CROSSREF_URL + "/again")
+    assert len(network.urls) == verify_module.MAX_ATTEMPTS
+    assert client("https://api.datacite.org/dois/x") == b"other"
+
+
+def test_client_keeps_asking_a_host_that_failed_without_rate_limiting(
+    network: FakeNetwork,
+) -> None:
+    refusals: list[bytes | Exception] = [http_error(503)] * verify_module.MAX_ATTEMPTS
+    network.answers = [*refusals, b"back"]
+    client = RegistryClient()
+    with pytest.raises(RegistryUnavailableError, match="HTTP 503"):
+        client(CROSSREF_URL)
+    assert client(CROSSREF_URL) == b"back"
+
+
 def test_client_sends_the_openalex_key_to_openalex_alone(
     network: FakeNetwork, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1288,6 +1460,16 @@ def test_client_spaces_arxiv_requests_but_not_others(network: FakeNetwork) -> No
     client(CROSSREF_URL)
     client(ARXIV_URL)
     assert network.slept == [verify_module.ARXIV_INTERVAL_SECONDS]
+
+
+def test_client_spaces_open_library_requests_a_second_apart(
+    network: FakeNetwork,
+) -> None:
+    network.answers = [b"a", b"b"]
+    client = RegistryClient()
+    client("https://openlibrary.org/api/books?bibkeys=ISBN:1")
+    client("https://openlibrary.org/api/books?bibkeys=ISBN:2")
+    assert network.slept == [1.0]
 
 
 def test_main_prints_rows_in_input_order_when_a_later_source_finishes_first(
@@ -2385,6 +2567,272 @@ def test_main_bib_write_failure_prints_one_line_and_exits_3(
     assert bib.read_text(encoding="utf-8") == "kept"
 
 
+# Access list
+
+
+def wanted_line(key: str, **fields: object) -> str:
+    """A source whose paper is wanted, with no passage read yet."""
+    paper = {
+        "key": key,
+        "id": f"10.1000/{key}",
+        "wanted": f"settles {key}",
+        "evidence": [],
+    }
+    return json.dumps(entry(**{**paper, **fields}))
+
+
+def listed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lines: Sequence[str],
+    registry: FakeRegistry,
+) -> str:
+    """The access list a run over these sources writes."""
+    (tmp_path / "refs.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    out = tmp_path / "access.md"
+    argv = [str(tmp_path / "refs.jsonl"), "--access-list", str(out)]
+    run_main_with(registry, monkeypatch, argv)
+    return out.read_text(encoding="utf-8")
+
+
+def listed_links(text: str) -> list[str]:
+    return re.findall(r"<(https://[^>]+)>", text)
+
+
+def test_main_access_list_gives_link_reason_and_file_name_in_input_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [wanted_line("second"), wanted_line("first:2019")]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    assert listed_links(text) == [
+        "https://doi.org/10.1000/second",
+        "https://doi.org/10.1000/first:2019",
+    ]
+    assert (
+        "1. Simulating Physics with Computers\n"
+        "   - Link: <https://doi.org/10.1000/second>\n"
+        "   - Would settle: settles second\n"
+        "   - Save the PDF as: `second.pdf`\n"
+    ) in text
+    assert "`first-2019.pdf`" in text
+
+
+def test_main_access_list_gives_keys_that_share_a_file_name_names_of_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [wanted_line("a:b"), wanted_line("a-b-2"), wanted_line("a/b")]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    names = re.findall(r"Save the PDF as: `([^`]+)`", text)
+    assert names == ["a-b.pdf", "a-b-2.pdf", "a-b-3.pdf"]
+
+
+def test_main_access_list_lists_a_wanted_paper_whose_quote_was_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quote = {"claim": "x", "quote": "a passage that no abstract holds at all"}
+    lines = [wanted_line("closed", evidence=[quote])]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    assert listed_links(text) == ["https://doi.org/10.1000/closed"]
+
+
+def test_main_access_list_leaves_out_papers_not_worth_opening(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preprint = wanted_line(
+        "preprint",
+        id="1706.03762",
+        title="Attention Is All You Need",
+        authors=["Vaswani", "Shazeer", "Parmar"],
+        year=2017,
+        volume=None,
+        pages=None,
+    )
+    lines = [
+        wanted_line("readable"),
+        wanted_line("wrong", year=1990),
+        wanted_line("retracted"),
+        wanted_line("gone"),
+        preprint,
+        json.dumps(entry(key="unwanted", id="10.1000/unwanted", year=1982)),
+        json.dumps(entry(key="verified", id="10.1000/verified", wanted="read")),
+        wanted_line("closed"),
+    ]
+    registry = FakeRegistry(
+        [
+            ("crossref.org/works/10.1000/gone", None),
+            ("api.datacite.org", None),
+            (
+                "crossref.org/works/10.1000/retracted",
+                crossref(**notices(("retraction", "10.1000/notice"))),
+            ),
+            (
+                "openalex.org/works/doi:10.1000/readable",
+                openalex(oa_url="https://example.org/free.pdf"),
+            ),
+            ("export.arxiv.org", atom(version=1, summary="No match here.")),
+            ("api.crossref.org", crossref()),
+            ("api.openalex.org", openalex()),
+        ]
+    )
+    text = listed(tmp_path, monkeypatch, lines, registry)
+    assert listed_links(text) == ["https://doi.org/10.1000/closed"]
+
+
+@pytest.mark.parametrize(
+    ("wanted_count", "left_out_line"),
+    [
+        (10, None),
+        (11, "1 more wanted paper is left out: the list stops at 10."),
+        (13, "3 more wanted papers are left out: the list stops at 10."),
+    ],
+)
+def test_main_access_list_keeps_the_first_ten_and_counts_the_rest(
+    wanted_count: int,
+    left_out_line: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keys = [f"p{n:02d}" for n in range(wanted_count)]
+    lines = [wanted_line(key) for key in keys]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    assert listed_links(text) == [f"https://doi.org/10.1000/{k}" for k in keys[:10]]
+    if left_out_line is None:
+        assert "left out" not in text
+    else:
+        assert left_out_line in text
+
+
+def test_main_access_list_says_when_no_paper_is_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [json.dumps(entry())]
+    text = listed(tmp_path, monkeypatch, lines, doi_registry())
+    assert "No paper is waiting for access." in text
+    assert listed_links(text) == []
+
+
+def test_main_access_list_escapes_markdown_in_titles_reasons_and_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    line = wanted_line(
+        "x",
+        id="10.1000/a(1)<2>",
+        title="On [x] and *y*",
+        wanted="whether a_b\n<holds> `now`",
+    )
+    registry = doi_registry(crossref(title=["On [x] and *y*"]))
+    text = listed(tmp_path, monkeypatch, [line], registry)
+    assert r"1. On \[x\] and \*y\*" + "\n" in text
+    assert r"Would settle: whether a\_b \<holds\> \`now\`" + "\n" in text
+    assert listed_links(text) == ["https://doi.org/10.1000/a(1)%3C2%3E"]
+
+
+@pytest.mark.parametrize(
+    ("cited", "expected_code"),
+    [(wanted_line("closed"), 1), (json.dumps(entry(wanted="more detail")), 0)],
+    ids=["claim not checked", "verified"],
+)
+def test_main_access_list_leaves_the_exit_code_unchanged(
+    cited: str,
+    expected_code: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(cited, encoding="utf-8")
+    argv = [str(tmp_path / "refs.jsonl")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == expected_code
+    argv += ["--access-list", str(tmp_path / "access.md")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == expected_code
+
+
+def test_main_wanted_source_with_no_quote_is_claim_not_checked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(wanted_line("closed"), encoding="utf-8")
+    argv = [str(tmp_path / "refs.jsonl")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == 1
+    assert "| not checked | CLAIM NOT CHECKED |" in capsys.readouterr().out
+
+
+def test_main_empty_evidence_without_wanted_exits_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(
+        json.dumps(entry(evidence=[])), encoding="utf-8"
+    )
+    argv = [str(tmp_path / "refs.jsonl")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == 2
+
+
+@pytest.mark.parametrize("wanted", ["", "  ", 7, ["x"]])
+def test_main_wanted_that_gives_no_reason_exits_2(
+    wanted: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(
+        json.dumps(entry(wanted=wanted)), encoding="utf-8"
+    )
+    argv = [str(tmp_path / "refs.jsonl")]
+    assert run_main_with(doi_registry(), monkeypatch, argv) == 2
+    assert "'wanted'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("out_argument", "problem"),
+    [
+        ("refs.jsonl", "it is the sources file"),
+        ("./draft.md", "it is the draft file"),
+        ("./refs.bib", "it is the BibTeX file"),
+        ("missing/access.md", "does not exist"),
+        (".", "it is a directory"),
+    ],
+)
+def test_main_access_list_path_clash_exits_2_before_any_request(
+    out_argument: str,
+    problem: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sources_text = json.dumps(entry())
+    (tmp_path / "refs.jsonl").write_text(sources_text, encoding="utf-8")
+    (tmp_path / "draft.md").write_text("Draft text.", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    registry = doi_registry()
+    argv = ["refs.jsonl", "--draft", "draft.md", "--bib", "refs.bib"]
+    argv += ["--access-list", out_argument]
+    assert run_main_with(registry, monkeypatch, argv) == 2
+    assert registry.requested == []
+    assert problem in capsys.readouterr().err
+    assert (tmp_path / "refs.jsonl").read_text(encoding="utf-8") == sources_text
+    assert (tmp_path / "draft.md").read_text(encoding="utf-8") == "Draft text."
+
+
+def test_main_access_list_write_failure_exits_3_and_still_writes_the_bib(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "refs.jsonl").write_text(json.dumps(entry()), encoding="utf-8")
+    out = tmp_path / "access.md"
+    out.write_text("kept", encoding="utf-8")
+    out.chmod(stat.S_IREAD)
+    if os.access(out, os.W_OK):
+        pytest.skip("this account can write to read-only files")
+    bib = tmp_path / "refs.bib"
+    argv = [str(tmp_path / "refs.jsonl"), "--bib", str(bib), "--access-list", str(out)]
+    try:
+        assert run_main_with(doi_registry(), monkeypatch, argv) == 3
+    finally:
+        out.chmod(stat.S_IREAD | stat.S_IWRITE)
+    assert f"cannot write {out}" in capsys.readouterr().err
+    assert bib.read_text(encoding="utf-8").startswith("@misc{Feynman1982,")
+
+
 # Draft audit
 
 
@@ -2948,3 +3396,54 @@ def test_main_prints_no_audit_when_the_run_stops_on_a_fault(
     )
     assert run_main_with(registry, monkeypatch, argv) == 3
     assert "Draft audit" not in capsys.readouterr().out
+
+
+# Guards on malformed input
+
+
+def test_parse_sources_rejects_an_evidence_item_that_is_not_an_object() -> None:
+    with pytest.raises(ValueError, match="each evidence item must be an object"):
+        sources(entry(evidence=["a quote on its own"]))
+
+
+def test_parse_sources_rejects_an_oversized_text_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.txt").write_text(FEYNMAN_QUOTE, encoding="utf-8")
+    monkeypatch.setattr(verify_module, "MAX_TEXT_FILE_BYTES", 10)
+    evidence = [{"claim": "x", "quote": FEYNMAN_QUOTE, "text": "a.txt"}]
+    with pytest.raises(ValueError, match=r"text file a\.txt is over 10 bytes"):
+        sources(entry(evidence=evidence), base_dir=tmp_path)
+
+
+def test_a_cached_entry_with_an_infinite_time_is_fetched_again(tmp_path: Path) -> None:
+    path = tmp_path / "c.json"
+    write_cache(path, {URL: {"fetched": math.inf, "body": encoded(b"old")}})
+    registry = FakeRegistry([("example.org", b"fresh")])
+    assert cache_over(registry, path, FakeClock())(URL) == b"fresh"
+
+
+def test_datacite_volume_given_as_a_number_matches() -> None:
+    container = {"title": "Journal", "volume": 21, "firstPage": 467}
+    verification = check({}, datacite_registry(datacite(container=container)))
+    assert outcomes(verification)["volume"] is Outcome.MATCH
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [(None, "no arXiv paper"), (b"<feed", "unreadable feed")],
+)
+def test_arxiv_answer_without_a_feed_is_unverified(
+    body: bytes | None, reason: str
+) -> None:
+    verification = check_arxiv({}, FakeRegistry([("id_list", body)]))
+    assert verification.status is Status.UNVERIFIED
+    assert reason in verification.reason
+
+
+def test_audit_reads_a_marker_that_holds_a_citation_once() -> None:
+    audit = audited("It rose 46.1 percent [CITATION NEEDED: see @a for 99.5].")
+    assert found(audit) == [
+        (1, "warning", "46.1 appears in no quote from `a`"),
+        (1, "note", "[CITATION NEEDED: see @a for 99.5]"),
+    ]

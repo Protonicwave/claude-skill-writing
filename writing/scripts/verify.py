@@ -1,4 +1,4 @@
-"""Check cited references and quoted passages against scholarly registries.
+"""Check cited references against scholarly registries and quotes against texts.
 
 Usage:
     verify.py <sources.jsonl>
@@ -9,6 +9,8 @@ Usage:
                               also write a BibTeX file of the verified sources
     verify.py --draft <draft.md> <sources.jsonl>
                               also audit the draft's citations and numbers
+    verify.py --access-list <access.md> <sources.jsonl>
+                              also list the paywalled papers worth opening
 
 Each line of the input is one source as the draft cites it:
 
@@ -18,20 +20,32 @@ Each line of the input is one source as the draft cites it:
      "evidence": [{"claim": "...", "quote": "...", "text": "feynman.html"}]}
 
 `id` is a DOI, looked up in Crossref and then DataCite, or an arXiv
-identifier, in any usual form. `authors` lists surnames in order; a final
+identifier, in any usual form, or a book's ISBN as "isbn:9780521592710", looked
+up in Open Library. `authors` lists surnames in order; a final
 "et al." stands for the rest, and an empty list cites a work with no
 personal authors. `volume` and `pages` are optional. Each quote must appear
 word for word in the registry abstract or, when `text` names one, in a saved
 copy of the full text: plain text or HTML, inside the input file's folder
 (the current folder for standard input).
 
+A page that no registry records is given by its address instead of an `id`:
+
+    {"key": "govuk2026", "url": "https://www.gov.uk/...", "title": "...",
+     "publisher": "GOV.UK", "published": "2026-04-01", "retrieved": "2026-11-25",
+     "evidence": [{"claim": "...", "quote": "...", "text": "page.txt"}]}
+
+`published` is a year, month or day, or null for an undated page. Every quote
+names a text that save_page.py saved from that address on the `retrieved` day.
+PASSAGE FOUND means each quote is in such a text, unaltered since: nothing
+checks the title, publisher or date, or whether the page is right.
+
 Checks up to four sources at once, within each registry's published rate
 limits, and prints the verification log as a Markdown table, a row as each
 source is checked, in input order. Registry responses are kept for 24 hours
 in `<sources stem>.cache.json` beside the input file, so a rerun makes no
 repeat requests; standard input keeps no cache. Exits 0 if every source is
-verified, 1 if any is not, 2 if the input cannot be read or is invalid, and 3
-if the run stops on a fault.
+VERIFIED or PASSAGE FOUND, 1 if any is not, 2 if the input cannot be read or is
+invalid, and 3 if the run stops on a fault.
 
 `--bib` writes a BibTeX entry for each source whose cited fields all matched
 (VERIFIED or CLAIM NOT CHECKED), built from the registry record rather than
@@ -39,8 +53,15 @@ the cited fields, so no reference is typed from memory. The file is written
 after the checks, also when the run stops on a fault, and a path whose folder
 does not exist exits 2 before any request. A write failure exits 3.
 
+A source with `id` may have `wanted`, a line saying what reading the paper
+would settle, and then its evidence may be empty, which is CLAIM NOT CHECKED
+when the fields match. `--access-list` writes, as Markdown, a DOI link for each
+such paper whose claim was not checked and that has no known free copy, at most
+10 in the sources' order. It changes no exit code, except that its path and a
+write failure are treated as for `--bib`.
+
 `--draft` reads a LaTeX or Markdown draft (UTF-8) and, after the log, prints a
-Markdown audit: each cited key that is not in the sources or not VERIFIED,
+Markdown audit: each cited key that is not in the sources or failed its check,
 each number in a cited sentence that no quote from the cited sources holds,
 each open gap marker, and each source never cited. An audit error turns exit
 0 into 1. A draft that cannot be read exits 2 before any request, and no
@@ -53,6 +74,7 @@ import argparse
 import base64
 import bisect
 import contextlib
+import hashlib
 import http.client
 import io
 import json
@@ -69,21 +91,24 @@ import urllib.request
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, NewType
 from xml.etree import ElementTree
 
-MAX_SOURCES = 50
+MAX_SOURCES = 200
 MAX_INPUT_CHARACTERS = 2_000_000
 MAX_EVIDENCE_PER_SOURCE = 20
+# A student opens each by hand, so a longer list is not worked through.
+MAX_ACCESS_ITEMS = 10
 # A quote short enough to be a bare number carries no context to check.
 MIN_QUOTE_CHARACTERS = 20
 MAX_QUOTE_CHARACTERS = 2000
 MAX_TEXT_FILE_BYTES = 20 * 1024 * 1024
 MAX_SAVED_TEXT_BYTES = 100 * 1024 * 1024
+MAX_PAGE_RECORD_BYTES = 64 * 1024
 # Sources not reached in this time are reported unverified, so a run always
 # finishes inside a 10-minute command timeout with every row it checked.
 MAX_RUN_SECONDS = 300.0
@@ -101,6 +126,8 @@ ARXIV_INTERVAL_SECONDS = 3.0
 # Crossref's public pool takes one request at a time, five a second; OpenAlex
 # takes ten a second.
 CROSSREF_INTERVAL_SECONDS = 0.2
+# Open Library asks clients that name no contact for one request a second.
+OPEN_LIBRARY_INTERVAL_SECONDS = 1.0
 OTHER_HOST_INTERVAL_SECONDS = 0.1
 MAX_CONCURRENT_SOURCES = 4
 EARLIEST_YEAR = 1600
@@ -117,12 +144,15 @@ OPENALEX_WORKS = "https://api.openalex.org/works/doi:"
 OPENALEX_FIELDS = "?select=is_retracted,abstract_inverted_index,open_access"
 ARXIV_QUERY = "https://export.arxiv.org/api/query?id_list="
 ARXIV_ABS = "https://arxiv.org/abs/"
+OPEN_LIBRARY_BOOKS = "https://openlibrary.org/api/books"
 ARXIV_HOST = "export.arxiv.org"
 CROSSREF_HOST = "api.crossref.org"
+OPEN_LIBRARY_HOST = "openlibrary.org"
 OPENALEX_HOST = "api.openalex.org"
 ARXIV_DOI_PREFIX = "10.48550/arxiv."
 
 _HTTP_NOT_FOUND = 404
+_HTTP_TOO_MANY_REQUESTS = 429
 _RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
 # Crossref notice types after which the work must not be cited for its content.
 _RETRACTING_NOTICES = frozenset({"retraction", "withdrawal", "removal"})
@@ -198,9 +228,22 @@ _ARXIV = re.compile(
     r"(?:v(?P<version>\d+))?$",
     re.IGNORECASE,
 )
+_ISBN_PREFIX = re.compile(r"^isbn\s*:?\s*", re.IGNORECASE)
+_ISBN_SEPARATOR = re.compile(r"[\s-]")
+_ISBN_10 = re.compile(r"[0-9]{9}[0-9X]")
+_ISBN_13 = re.compile(r"97[89][0-9]{10}")
+_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)", re.ASCII)
 # arXiv's own wording when a paper is withdrawn, not any comment mentioning one.
 _WITHDRAWN = re.compile(r"^\s*withdrawn\b|\b(?:has been|is|was) withdrawn\b", re.I)
 _ARXIV_VERSION = re.compile(r"v(\d+)$")
+# A year, month or day, as ISO 8601 writes them.
+_PUBLISHED = re.compile(r"^\d{4}(?:-\d{2}(?:-\d{2})?)?$")
+# What pads each form _PUBLISHED accepts to its first day, by its length.
+_PUBLISHED_PADDING = {
+    len("YYYY"): "-01-01",
+    len("YYYY-MM"): "-01",
+    len("YYYY-MM-DD"): "",
+}
 _WHITESPACE = re.compile(r"\s+")
 # "p." or "pp." before a page; a bare letter is part of an article number (P04005).
 _PAGE_PREFIX = re.compile(r"^\s*pp?(?:\.\s*|\s+)", re.IGNORECASE)
@@ -223,6 +266,7 @@ _TYPOGRAPHY = str.maketrans(
 )
 ATOM = "{http://www.w3.org/2005/Atom}"
 _ARXIV_NS = "{http://arxiv.org/schemas/atom}"
+_ARXIV_UNAVAILABLE = "arXiv unavailable"
 _OPENSEARCH = "{http://a9.com/-/spec/opensearch/1.1/}"
 
 
@@ -242,10 +286,51 @@ class ArxivId:
         return self.base if self.version is None else f"{self.base}v{self.version}"
 
 
-type Identifier = Doi | ArxivId
+@dataclass(frozen=True, slots=True)
+class Isbn:
+    """An ISBN as its 13 digits, so one book's two ISBN forms compare equal."""
+
+    digits: str
+
+    def __str__(self) -> str:
+        return self.digits
 
 
-def parse_identifier(raw: str) -> Identifier:
+type PaperId = Doi | ArxivId
+type Identifier = PaperId | Isbn
+
+
+def parse_isbn(raw: str) -> Isbn:
+    """The ISBN in `raw`, of 10 or 13 digits, without its "isbn" prefix."""
+    digits = _ISBN_SEPARATOR.sub("", raw).upper()
+    if _ISBN_10.fullmatch(digits):
+        values = [10 if digit == "X" else int(digit) for digit in digits]
+        weighted = sum(
+            weight * value
+            for weight, value in zip(range(10, 0, -1), values, strict=True)
+        )
+        if weighted % 11:
+            raise ValueError(f"ISBN {raw!r} has a wrong check digit")
+        body = f"978{digits[:9]}"
+        return Isbn(f"{body}{-_isbn_13_sum(body) % 10}")
+    if not _ISBN_13.fullmatch(digits):
+        raise ValueError(f"expected an ISBN of 10 or 13 digits, got {raw!r}")
+    if _isbn_13_sum(digits) % 10:
+        raise ValueError(f"ISBN {raw!r} has a wrong check digit")
+    return Isbn(digits)
+
+
+def _isbn_13_sum(digits: str) -> int:
+    """The weighted sum whose last digit is 0 for a whole, correct ISBN-13."""
+    return sum(int(d) * (3 if index % 2 else 1) for index, d in enumerate(digits))
+
+
+def _cited_identifier(raw: str) -> Identifier:
+    prefix = _ISBN_PREFIX.match(raw)
+    return parse_isbn(raw[prefix.end() :]) if prefix else parse_identifier(raw)
+
+
+def parse_identifier(raw: str) -> PaperId:
     text = raw.strip()
     doi = _DOI_PREFIX.sub("", text).lower()
     if doi.startswith(ARXIV_DOI_PREFIX):
@@ -256,7 +341,9 @@ def parse_identifier(raw: str) -> Identifier:
         return ArxivId(_arxiv_base(arxiv), int(version) if version else None)
     if _DOI.match(doi):
         return Doi(doi)
-    raise ValueError(f"expected a DOI or arXiv identifier, got {raw!r}")
+    raise ValueError(
+        f"expected a DOI or arXiv identifier, or isbn: and an ISBN, got {raw!r}"
+    )
 
 
 def _arxiv_base(match: re.Match[str]) -> str:
@@ -273,6 +360,8 @@ def _arxiv_base(match: re.Match[str]) -> str:
 def identifier_label(identifier: Identifier) -> str:
     if isinstance(identifier, ArxivId):
         return f"arXiv:{identifier}"
+    if isinstance(identifier, Isbn):
+        return f"isbn:{identifier}"
     return f"doi:{identifier}"
 
 
@@ -280,7 +369,10 @@ def identifier_label(identifier: Identifier) -> str:
 
 
 class _VisibleText(HTMLParser):
-    """The text a reader sees in HTML or JATS markup, without scripts or styles."""
+    """The text a reader sees in HTML or JATS markup, without scripts or styles.
+
+    Each block starts a line, so a saved page can be searched line by line.
+    """
 
     # Not "head": its end tag is optional, so an unclosed one would hide the page.
     _HIDDEN = frozenset({"script", "style", "noscript", "template"})
@@ -318,13 +410,13 @@ class _VisibleText(HTMLParser):
         if tag in self._HIDDEN:
             self._hidden_depth += 1
         elif tag in self._BLOCKS:
-            self.parts.append(" ")
+            self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in self._HIDDEN:
             self._hidden_depth = max(0, self._hidden_depth - 1)
         elif tag in self._BLOCKS:
-            self.parts.append(" ")
+            self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
         if self._hidden_depth == 0:
@@ -367,7 +459,7 @@ class Evidence:
 
 
 @dataclass(frozen=True, slots=True)
-class CitedSource:
+class CitedPaper:
     key: str
     identifier: Identifier
     title: str
@@ -377,6 +469,49 @@ class CitedSource:
     volume: str | None
     pages: str | None
     evidence: tuple[Evidence, ...]
+    # What reading a paper behind a paywall would settle.
+    wanted: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PageRecord:
+    """Where and when save_page.py fetched a page, and the text it saved."""
+
+    url: str
+    final_url: str
+    retrieved: date
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class SavedPage:
+    name: str
+    text: str
+    sha256: str
+    record: PageRecord | None
+
+
+@dataclass(frozen=True, slots=True)
+class PageEvidence:
+    claim: str
+    quote: str
+    page: SavedPage
+
+
+@dataclass(frozen=True, slots=True)
+class CitedPage:
+    """A web page; `url` has no fragment."""
+
+    key: str
+    url: str
+    title: str
+    publisher: str
+    published: str | None
+    retrieved: date
+    evidence: tuple[PageEvidence, ...]
+
+
+type CitedSource = CitedPaper | CitedPage
 
 
 def parse_sources(text: str, base_dir: Path) -> list[CitedSource]:
@@ -385,22 +520,21 @@ def parse_sources(text: str, base_dir: Path) -> list[CitedSource]:
     Saved texts are read relative to `base_dir` and must lie inside it.
     """
     parsed: list[CitedSource] = []
-    keys_by_identifier: dict[Identifier, str] = {}
+    keys_by_label: dict[str, str] = {}
     saved_texts = _SavedTexts(base_dir)
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
         try:
             source = _parse_source(line, saved_texts)
-            _check_unique(source, parsed, keys_by_identifier)
+            _check_unique(source, parsed, keys_by_label)
         except ValueError as err:
             raise ValueError(f"line {number}: {err}") from err
-        keys_by_identifier[source.identifier] = source.key
+        keys_by_label[_source_label(source)] = source.key
         parsed.append(source)
         if len(parsed) > MAX_SOURCES:
             raise ValueError(
-                f"more than {MAX_SOURCES} sources; a search this size needs a "
-                "systematic review, not a spot check"
+                f"more than {MAX_SOURCES} sources; split the file and check each part"
             )
     if not parsed:
         raise ValueError("no sources in the input")
@@ -410,32 +544,105 @@ def parse_sources(text: str, base_dir: Path) -> list[CitedSource]:
 def _check_unique(
     source: CitedSource,
     parsed: Sequence[CitedSource],
-    keys_by_identifier: dict[Identifier, str],
+    keys_by_label: dict[str, str],
 ) -> None:
     if any(earlier.key == source.key for earlier in parsed):
         raise ValueError(f"duplicate key {source.key!r}")
-    if source.identifier in keys_by_identifier:
-        raise ValueError(
-            f"{identifier_label(source.identifier)} is also cited as "
-            f"{keys_by_identifier[source.identifier]}"
-        )
+    label = _source_label(source)
+    if label in keys_by_label:
+        raise ValueError(f"{label} is also cited as {keys_by_label[label]}")
+
+
+def _source_label(source: CitedSource) -> str:
+    if isinstance(source, CitedPage):
+        return source.url
+    return identifier_label(source.identifier)
 
 
 def _parse_source(line: str, saved_texts: _SavedTexts) -> CitedSource:
     entry = _load_json(line)
     if not isinstance(entry, dict):
         raise ValueError(f"expected an object, got {type(entry).__name__}")
-    authors, has_more = _authors(entry.get("authors"))
-    return CitedSource(
+    if "url" not in entry:
+        return _parse_paper(entry, saved_texts)
+    if "id" in entry:
+        raise ValueError("a source has either 'id' or 'url', not both")
+    return _parse_page(entry, saved_texts)
+
+
+def _parse_page(entry: dict[str, Any], saved_texts: _SavedTexts) -> CitedPage:
+    return CitedPage(
         key=_bib_key(_required_text(entry, "key")),
-        identifier=parse_identifier(_required_text(entry, "id")),
+        url=_web_address(_required_text(entry, "url")),
+        title=_required_text(entry, "title"),
+        publisher=_required_text(entry, "publisher"),
+        published=_published(entry),
+        retrieved=_retrieved(entry.get("retrieved")),
+        evidence=_page_evidence(entry.get("evidence"), saved_texts),
+    )
+
+
+def _web_address(url: str) -> str:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError as err:
+        raise ValueError(f"field 'url' is not a web address: {err}") from err
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ValueError(f"field 'url' must be an http or https address, got {url!r}")
+    return urllib.parse.urldefrag(url).url
+
+
+def _published(entry: dict[str, Any]) -> str | None:
+    if "published" not in entry:
+        raise ValueError("field 'published' is required; null says it is undated")
+    value = entry["published"]
+    if value is None:
+        return None
+    if isinstance(value, str) and _PUBLISHED.match(value):
+        with contextlib.suppress(ValueError):
+            date.fromisoformat(value + _PUBLISHED_PADDING[len(value)])
+            return value
+    raise ValueError(
+        f"field 'published' must be YYYY, YYYY-MM, YYYY-MM-DD or null, got {value!r}"
+    )
+
+
+def _retrieved(value: object) -> date:
+    if isinstance(value, str):
+        with contextlib.suppress(ValueError):
+            day = date.fromisoformat(value)
+            if day.isoformat() == value:
+                return day
+    raise ValueError(f"field 'retrieved' must be YYYY-MM-DD, got {value!r}")
+
+
+def _page_evidence(value: object, saved_texts: _SavedTexts) -> tuple[PageEvidence, ...]:
+    return tuple(
+        PageEvidence(
+            _required_text(item, "claim"),
+            _quote(item),
+            saved_texts.read_page(_required_text(item, "text")),
+        )
+        for item in _evidence_items(value)
+    )
+
+
+def _parse_paper(entry: dict[str, Any], saved_texts: _SavedTexts) -> CitedPaper:
+    authors, has_more = _authors(entry.get("authors"))
+    wanted = None if entry.get("wanted") is None else _required_text(entry, "wanted")
+    return CitedPaper(
+        key=_bib_key(_required_text(entry, "key")),
+        identifier=_cited_identifier(_required_text(entry, "id")),
         title=_required_text(entry, "title"),
         authors=authors,
         has_more_authors=has_more,
         year=_year(entry.get("year")),
         volume=_optional_text(entry, "volume"),
         pages=_optional_text(entry, "pages"),
-        evidence=_evidence(entry.get("evidence"), saved_texts),
+        evidence=_evidence(
+            entry.get("evidence"), saved_texts, may_be_empty=wanted is not None
+        ),
+        wanted=wanted,
     )
 
 
@@ -490,25 +697,59 @@ def _authors(value: object) -> tuple[tuple[str, ...], bool]:
     return surnames, has_more
 
 
-def _evidence(value: object, saved_texts: _SavedTexts) -> tuple[Evidence, ...]:
+def _evidence_items(value: object) -> list[dict[str, Any]]:
     if not isinstance(value, list) or not 1 <= len(value) <= MAX_EVIDENCE_PER_SOURCE:
         raise ValueError(
             f"field 'evidence' must list 1 to {MAX_EVIDENCE_PER_SOURCE} claims"
         )
+    if not all(isinstance(item, dict) for item in value):
+        raise ValueError("each evidence item must be an object")
+    return value
+
+
+def _quote(item: dict[str, Any]) -> str:
+    quote = normalise_passage(_required_text(item, "quote"))
+    if not MIN_QUOTE_CHARACTERS <= len(quote) <= MAX_QUOTE_CHARACTERS:
+        raise ValueError(
+            f"each quote must be at least {MIN_QUOTE_CHARACTERS} and at most "
+            f"{MAX_QUOTE_CHARACTERS} characters, got {len(quote)}"
+        )
+    return quote
+
+
+def _evidence(
+    value: object, saved_texts: _SavedTexts, *, may_be_empty: bool
+) -> tuple[Evidence, ...]:
     items = []
-    for item in value:
-        if not isinstance(item, dict):
-            raise ValueError("each evidence item must be an object")
-        quote = normalise_passage(_required_text(item, "quote"))
-        if not MIN_QUOTE_CHARACTERS <= len(quote) <= MAX_QUOTE_CHARACTERS:
-            raise ValueError(
-                f"each quote must be at least {MIN_QUOTE_CHARACTERS} and at most "
-                f"{MAX_QUOTE_CHARACTERS} characters, got {len(quote)}"
-            )
+    for item in [] if may_be_empty and value == [] else _evidence_items(value):
+        quote = _quote(item)
         text_name = _optional_text(item, "text")
         saved = None if text_name is None else saved_texts.read(text_name)
         items.append(Evidence(_required_text(item, "claim"), quote, text_name, saved))
     return tuple(items)
+
+
+def page_record_path(text_path: Path) -> Path:
+    """Where save_page.py records the origin of a text it saved."""
+    return text_path.with_name(f"{text_path.name}.source.json")
+
+
+def _read_page_record(path: Path) -> PageRecord | None:
+    """The record beside a saved text, or None when no page was fetched for it."""
+    try:
+        with path.open("rb") as handle:
+            # A longer record is cut off, so it is not JSON and counts as none.
+            raw = handle.read(MAX_PAGE_RECORD_BYTES)
+        record = _as_dict(_load_json(raw))
+        retrieved = datetime.fromisoformat(_required_text(record, "retrieved"))
+        return PageRecord(
+            url=_web_address(_required_text(record, "url")),
+            final_url=_web_address(_required_text(record, "final_url")),
+            retrieved=retrieved.date(),
+            sha256=_required_text(record, "sha256"),
+        )
+    except (OSError, ValueError):
+        return None
 
 
 class _SavedTexts:
@@ -516,10 +757,13 @@ class _SavedTexts:
 
     def __init__(self, folder: Path) -> None:
         self._folder = folder.resolve()
-        self._texts: dict[Path, str] = {}
+        self._pages: dict[Path, SavedPage] = {}
         self._total_bytes = 0
 
     def read(self, name: str) -> str:
+        return self.read_page(name).text
+
+    def read_page(self, name: str) -> SavedPage:
         path = (self._folder / name).resolve()
         if not path.is_relative_to(self._folder):
             raise ValueError(
@@ -527,11 +771,11 @@ class _SavedTexts:
             )
         if path.suffix.lower() == ".pdf":
             raise ValueError(f"text file {name} is a PDF; save the HTML or a text copy")
-        if path not in self._texts:
-            self._texts[path] = self._load(path, name)
-        return self._texts[path]
+        if path not in self._pages:
+            self._pages[path] = self._load(path, name)
+        return self._pages[path]
 
-    def _load(self, path: Path, name: str) -> str:
+    def _load(self, path: Path, name: str) -> SavedPage:
         try:
             size_bytes = path.stat().st_size
             if size_bytes > MAX_TEXT_FILE_BYTES:
@@ -541,12 +785,18 @@ class _SavedTexts:
             self._total_bytes += size_bytes
             if self._total_bytes > MAX_SAVED_TEXT_BYTES:
                 raise ValueError(f"saved texts total over {MAX_SAVED_TEXT_BYTES} bytes")
-            raw = path.read_text(encoding="utf-8", errors="replace")
+            raw = path.read_bytes()
         except OSError as err:
             raise ValueError(f"cannot read text file {name}: {err.strerror}") from err
+        text = raw.decode("utf-8", errors="replace")
         if path.suffix.lower() in {".html", ".htm", ".xhtml"}:
-            raw = visible_text(raw)
-        return normalise_passage(raw)
+            text = visible_text(text)
+        return SavedPage(
+            name,
+            normalise_passage(text),
+            hashlib.sha256(raw).hexdigest(),
+            _read_page_record(page_record_path(path)),
+        )
 
 
 # Registry access
@@ -573,6 +823,8 @@ def _host_limits(host: str) -> _HostLimits:
         return _HostLimits(1, ARXIV_INTERVAL_SECONDS)
     if host == CROSSREF_HOST:
         return _HostLimits(1, CROSSREF_INTERVAL_SECONDS)
+    if host == OPEN_LIBRARY_HOST:
+        return _HostLimits(1, OPEN_LIBRARY_INTERVAL_SECONDS)
     return _HostLimits(MAX_CONCURRENT_SOURCES, OTHER_HOST_INTERVAL_SECONDS)
 
 
@@ -584,18 +836,26 @@ class RegistryClient:
     that host. OpenAlex requests carry the key in OPENALEX_KEY_VARIABLE when
     it is set. Returns the body, or None for HTTP 404. Raises
     RegistryUnavailableError when the registry cannot answer within
-    MAX_ATTEMPTS, or asks for a wait of OUT_OF_BUDGET_SECONDS or more.
+    MAX_ATTEMPTS, or asks for a wait of OUT_OF_BUDGET_SECONDS or more. A
+    host that gave up on HTTP 429 gets no further requests from this client,
+    because each one would spend more of the budget it has run out of.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._hosts: dict[str, _HostLimits] = {}
+        self._rate_limited_hosts: set[str] = set()
 
     def __call__(self, url: str) -> bytes | None:
         host = urllib.parse.urlsplit(url).hostname or url
         limits = self._limits(host)
         with limits.slots:
-            for attempt in range(1, MAX_ATTEMPTS + 1):
+            with self._lock:
+                if host in self._rate_limited_hosts:
+                    raise RegistryUnavailableError(
+                        f"{host}: HTTP 429 earlier in this run"
+                    )
+            for attempt in range(1, MAX_ATTEMPTS + 1):  # pragma: no branch: returns
                 self._wait_turn(limits)
                 try:
                     return _get(_with_key(url, host))
@@ -608,6 +868,9 @@ class RegistryClient:
                         or attempt == MAX_ATTEMPTS
                         or (asked is not None and asked >= OUT_OF_BUDGET_SECONDS)
                     ):
+                        if err.code == _HTTP_TOO_MANY_REQUESTS:
+                            with self._lock:
+                                self._rate_limited_hosts.add(host)
                         raise RegistryUnavailableError(
                             f"{host}: HTTP {err.code}"
                         ) from err
@@ -616,7 +879,9 @@ class RegistryClient:
                     if attempt == MAX_ATTEMPTS:
                         raise RegistryUnavailableError(f"{host}: {err}") from err
                     self._hold(limits, _retry_wait(None, attempt))
-        raise AssertionError("the retry loop returns or raises on its last attempt")
+        raise AssertionError(  # pragma: no cover: the last attempt returns or raises
+            "the retry loop returns or raises on its last attempt"
+        )
 
     def _limits(self, host: str) -> _HostLimits:
         with self._lock:
@@ -858,6 +1123,8 @@ class Missing:
 def look_up(identifier: Identifier, fetch: Fetch) -> Record | Missing:
     if isinstance(identifier, ArxivId):
         return _look_up_arxiv(identifier, fetch)
+    if isinstance(identifier, Isbn):
+        return _look_up_book(identifier, fetch)
     return _look_up_doi(identifier, fetch)
 
 
@@ -876,20 +1143,34 @@ def _look_up_doi(doi: Doi, fetch: Fetch) -> Record | Missing:
         return Missing(url, f"Crossref returned an unreadable record ({err})")
     if not isinstance(work, dict):
         return Missing(url, "Crossref returned a response without a work record")
-    record = _crossref_record(url, work)
+    record = crossref_record(url, work)
     return _with_openalex(record, OPENALEX_WORKS + quoted + OPENALEX_FIELDS, fetch)
 
 
 def _look_up_datacite(quoted_doi: str, fetch: Fetch) -> Record | Missing:
     """Look up a DOI Crossref does not know. Every reason names both registries."""
-    url = DATACITE_DOIS + quoted_doi
+    record = _datacite_lookup(
+        DATACITE_DOIS + quoted_doi,
+        fetch,
+        why_datacite="no Crossref record",
+        not_found="no Crossref or DataCite record for this DOI",
+    )
+    if isinstance(record, Missing):
+        return record
+    return _with_openalex(record, OPENALEX_WORKS + quoted_doi + OPENALEX_FIELDS, fetch)
+
+
+def _datacite_lookup(
+    url: str, fetch: Fetch, *, why_datacite: str, not_found: str
+) -> Record | Missing:
+    """DataCite's record at url; each failure's reason starts with why_datacite."""
     try:
         body = fetch(url)
     except RegistryUnavailableError as err:
-        return Missing(url, f"no Crossref record; DataCite unavailable ({err})")
+        return Missing(url, f"{why_datacite}; DataCite unavailable ({err})")
     if body is None:
-        return Missing(url, "no Crossref or DataCite record for this DOI")
-    unreadable = "no Crossref record; DataCite returned an unreadable record"
+        return Missing(url, not_found)
+    unreadable = f"{why_datacite}; DataCite returned an unreadable record"
     try:
         data = _as_dict(_load_json(body)).get("data")
     except ValueError as err:
@@ -897,8 +1178,7 @@ def _look_up_datacite(quoted_doi: str, fetch: Fetch) -> Record | Missing:
     attributes = _as_dict(data).get("attributes")
     if not isinstance(attributes, dict):
         return Missing(url, f"{unreadable} (no attributes)")
-    record = _datacite_record(url, attributes)
-    return _with_openalex(record, OPENALEX_WORKS + quoted_doi + OPENALEX_FIELDS, fetch)
+    return _datacite_record(url, attributes)
 
 
 def _datacite_record(url: str, attributes: dict[str, Any]) -> Record:
@@ -1120,7 +1400,7 @@ def _crossref_bib_author(author: object) -> str:
     return _bib_organisation(_text(parts.get("name")))
 
 
-def _crossref_record(url: str, work: dict[str, Any]) -> Record:
+def crossref_record(url: str, work: dict[str, Any]) -> Record:
     title = _first(work.get("title"))
     subtitle = _first(work.get("subtitle"))
     titles = (title, f"{title} {subtitle}") if subtitle else (title,)
@@ -1290,6 +1570,8 @@ def _look_up_arxiv(arxiv: ArxivId, fetch: Fetch) -> Record | Missing:
     latest_url = ARXIV_QUERY + arxiv.base
     latest = _arxiv_entry(latest_url, fetch)
     if isinstance(latest, Missing):
+        if latest.reason.startswith(_ARXIV_UNAVAILABLE) and arxiv.version is None:
+            return _arxiv_from_datacite(arxiv, latest.reason, fetch)
         return latest
     cited, url = latest, latest_url
     if arxiv.version is not None and arxiv.version != latest.version:
@@ -1301,11 +1583,42 @@ def _look_up_arxiv(arxiv: ArxivId, fetch: Fetch) -> Record | Missing:
     return _arxiv_record(url, arxiv.base, cited, latest)
 
 
+def _arxiv_from_datacite(arxiv: ArxivId, why: str, fetch: Fetch) -> Record | Missing:
+    """The record of arXiv's DOI for the paper, for when arXiv cannot answer.
+
+    DataCite holds one abstract for all versions, so this is used only when
+    no version is cited, and the record says versions were not compared.
+    """
+    quoted = urllib.parse.quote(ARXIV_DOI_PREFIX + arxiv.base, safe="/")
+    record = _datacite_lookup(
+        DATACITE_DOIS + quoted,
+        fetch,
+        why_datacite=why,
+        not_found=f"{why}; no DataCite record",
+    )
+    if isinstance(record, Missing):
+        return record
+    title = record.titles[0] if record.titles else ""
+    return replace(
+        record,
+        venue="arXiv",
+        version=f"{why}: DataCite record, versions and withdrawal not checked",
+        open_text=f"{ARXIV_ABS}{arxiv.base}",
+        bib=replace(
+            record.bib,
+            entry_type="misc",
+            venue_field="",
+            title=_arxiv_bib_title(title),
+            publisher=None,
+        ),
+    )
+
+
 def _arxiv_entry(url: str, fetch: Fetch) -> ArxivEntry | Missing:
     try:
         body = fetch(url)
     except RegistryUnavailableError as err:
-        return Missing(url, f"arXiv unavailable ({err})")
+        return Missing(url, f"{_ARXIV_UNAVAILABLE} ({err})")
     if body is None:
         return Missing(url, "no arXiv paper with this identifier")
     try:
@@ -1401,6 +1714,76 @@ def _arxiv_record(url: str, base: str, cited: ArxivEntry, latest: ArxivEntry) ->
     )
 
 
+def _look_up_book(isbn: Isbn, fetch: Fetch) -> Record | Missing:
+    book_key = f"ISBN:{isbn}"
+    url = f"{OPEN_LIBRARY_BOOKS}?bibkeys={book_key}&jscmd=data&format=json"
+    try:
+        body = fetch(url)
+    except RegistryUnavailableError as err:
+        return Missing(url, f"Open Library unavailable ({err})")
+    unreadable = "Open Library returned an unreadable record"
+    try:
+        # Open Library answers an ISBN it lacks with an empty object.
+        books = {} if body is None else _load_json(body)
+    except ValueError as err:
+        return Missing(url, f"{unreadable} ({err})")
+    if books == {}:
+        return Missing(url, "no Open Library record for this ISBN")
+    book = _as_dict(books).get(book_key)
+    if not isinstance(book, dict):
+        return Missing(url, f"{unreadable} (no book)")
+    return _book_record(url, book)
+
+
+def _book_record(url: str, book: dict[str, Any]) -> Record:
+    title, subtitle = _text(book.get("title")), _text(book.get("subtitle"))
+    publishers = _names(book.get("publishers"))
+    names = _names(book.get("authors"))
+    published = _text(book.get("publish_date"))
+    return Record(
+        query_url=url,
+        titles=(title, f"{title} {subtitle}") if subtitle else (title,),
+        # A catalogue may write a person as "Family, Given".
+        authors=tuple(name.partition(",")[0].strip() for name in names),
+        years=years_in(published),
+        venue=", ".join(publishers),
+        volume=None,
+        first_page=None,
+        texts=(),
+        notices=(),
+        retraction_checked="",
+        version=f"edition dated {published}" if published else "undated edition",
+        open_text=None,
+        bib=BibDetails(
+            entry_type="book",
+            venue_field="",
+            title=_protect_capitals(_latex_escape(_bib_title(title, subtitle))),
+            authors=tuple(_book_bib_author(name) for name in names),
+            volume=None,
+            issue=None,
+            pages=None,
+            publisher=publishers[0] if publishers else None,
+        ),
+    )
+
+
+def _names(value: object) -> tuple[str, ...]:
+    return tuple(
+        name for item in _as_list(value) if (name := _text(_as_dict(item).get("name")))
+    )
+
+
+def _book_bib_author(name: str) -> str:
+    if _GROUP_AUTHOR.search(name):
+        return _bib_organisation(name)
+    return _latex_escape(name)
+
+
+def years_in(published: str) -> tuple[int, ...]:
+    """Each year in a catalogue's free-form date, such as "Jun 09, 2003"."""
+    return tuple(dict.fromkeys(int(year) for year in _YEAR.findall(published)))
+
+
 # Comparison
 
 
@@ -1413,10 +1796,15 @@ class Outcome(StrEnum):
 
 class Status(StrEnum):
     VERIFIED = "VERIFIED"
+    PASSAGE_FOUND = "PASSAGE FOUND"
     CLAIM_NOT_CHECKED = "CLAIM NOT CHECKED"
     MISMATCH = "MISMATCH"
     UNVERIFIED = "UNVERIFIED"
     RETRACTED = "RETRACTED"
+
+
+# Each claim's quote was found in the text of the source cited.
+_SUPPORTED_STATUSES = frozenset({Status.VERIFIED, Status.PASSAGE_FOUND})
 
 
 @dataclass(frozen=True, slots=True)
@@ -1430,6 +1818,7 @@ class FieldCheck:
 class ClaimCheck:
     claim: str
     found_in: str | None
+    problem: str = "quote not found in the text read"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1449,6 +1838,8 @@ class Verification:
 
 
 def verify(source: CitedSource, fetch: Fetch) -> Verification:
+    if isinstance(source, CitedPage):
+        return _verify_page(source)
     lookup = look_up(source.identifier, fetch)
     if isinstance(lookup, Missing):
         return unchecked(source, lookup.query_url, lookup.reason)
@@ -1473,6 +1864,49 @@ def verify(source: CitedSource, fetch: Fetch) -> Verification:
     )
 
 
+def _verify_page(source: CitedPage) -> Verification:
+    claims = tuple(_check_page_claim(source, item) for item in source.evidence)
+    is_found = all(claim.found_in is not None for claim in claims)
+    record = source.evidence[0].page.record
+    return Verification(
+        source,
+        Status.PASSAGE_FOUND if is_found else Status.CLAIM_NOT_CHECKED,
+        source.url if record is None else record.final_url,
+        "",
+        "",
+        "saved page",
+        (),
+        claims,
+        (),
+        "",
+        None,
+        None,
+    )
+
+
+def _check_page_claim(source: CitedPage, evidence: PageEvidence) -> ClaimCheck:
+    page = evidence.page
+    problem = _page_problem(source, page)
+    if problem is not None:
+        return ClaimCheck(evidence.claim, None, f"{page.name} {problem}")
+    is_found = evidence.quote in page.text
+    return ClaimCheck(evidence.claim, f"saved text {page.name}" if is_found else None)
+
+
+def _page_problem(source: CitedPage, page: SavedPage) -> str | None:
+    """Why a saved text cannot stand for the page cited, or None when it can."""
+    record = page.record
+    if record is None:
+        return "has no record of a page fetched by save_page.py"
+    if record.sha256 != page.sha256:
+        return "has changed since it was saved"
+    if source.url not in {record.url, record.final_url}:
+        return f"was saved from {record.final_url}"
+    if source.retrieved != record.retrieved:
+        return f"was saved on {record.retrieved.isoformat()}"
+    return None
+
+
 def unchecked(source: CitedSource, query_url: str, reason: str) -> Verification:
     """A source no record was compared with, and why."""
     return Verification(
@@ -1491,7 +1925,7 @@ def unchecked(source: CitedSource, query_url: str, reason: str) -> Verification:
     )
 
 
-def compare_fields(source: CitedSource, record: Record) -> tuple[FieldCheck, ...]:
+def compare_fields(source: CitedPaper, record: Record) -> tuple[FieldCheck, ...]:
     return (
         _check_title(source.title, record.titles),
         _check_authors(source, record.authors),
@@ -1510,16 +1944,20 @@ def _first_page(pages: str) -> str:
     return normalise_passage(_PAGE_PREFIX.sub("", pages)).split("-")[0].strip()
 
 
-def _check_title(cited: str, titles: tuple[str, ...]) -> FieldCheck:
+def is_title_among(cited: str, titles: tuple[str, ...]) -> bool:
     # Registry titles carry markup and entities; the cited title is plain text.
     wanted = _comparable(cited)
     recorded = (_RETRACTED_TITLE_PREFIX.sub("", visible_text(t)) for t in titles)
-    if any(_comparable(title) == wanted for title in recorded):
+    return any(_comparable(title) == wanted for title in recorded)
+
+
+def _check_title(cited: str, titles: tuple[str, ...]) -> FieldCheck:
+    if is_title_among(cited, titles):
         return FieldCheck("title", Outcome.MATCH, "")
     return FieldCheck("title", Outcome.MISMATCH, f"record has {titles[0]!r}")
 
 
-def _check_authors(source: CitedSource, recorded: tuple[str, ...]) -> FieldCheck:
+def _check_authors(source: CitedPaper, recorded: tuple[str, ...]) -> FieldCheck:
     cited = source.authors
     if len(cited) > len(recorded) or (
         not source.has_more_authors and len(cited) != len(recorded)
@@ -1551,7 +1989,7 @@ def _check_year(cited: int, years: tuple[int, ...]) -> FieldCheck:
         return FieldCheck(
             "year", Outcome.MATCH, f"record also gives {others}" if others else ""
         )
-    return FieldCheck("year", Outcome.MISMATCH, f"record gives {others}")
+    return FieldCheck("year", Outcome.MISMATCH, f"record gives {others or 'no year'}")
 
 
 def _check_optional(name: str, cited: str | None, recorded: str | None) -> FieldCheck:
@@ -1580,7 +2018,7 @@ def _status(
         return Status.RETRACTED
     if any(check.outcome is Outcome.MISMATCH for check in fields):
         return Status.MISMATCH
-    if any(claim.found_in is None for claim in claims):
+    if not claims or any(claim.found_in is None for claim in claims):
         return Status.CLAIM_NOT_CHECKED
     return Status.VERIFIED
 
@@ -1608,7 +2046,9 @@ LOG_HEADER = "| " + " | ".join(_COLUMNS) + " |\n|" + "---|" * len(_COLUMNS)
 
 def log_summary(verifications: Sequence[Verification]) -> str:
     verified = sum(v.status is Status.VERIFIED for v in verifications)
-    return f"{verified} of {len(verifications)} sources verified."
+    found = sum(v.status is Status.PASSAGE_FOUND for v in verifications)
+    pages = f"; {found} with each passage on a saved page" if found else ""
+    return f"{verified} of {len(verifications)} sources verified{pages}."
 
 
 def log_row(verification: Verification, retrieved: date) -> str:
@@ -1616,9 +2056,9 @@ def log_row(verification: Verification, retrieved: date) -> str:
     cells = (
         source.key,
         _cited_as(source),
-        identifier_label(source.identifier),
+        _source_label(source),
         verification.query_url,
-        retrieved.isoformat(),
+        (source.retrieved if isinstance(source, CitedPage) else retrieved).isoformat(),
         verification.reason or _field_summary(verification),
         _retraction_summary(verification, retrieved),
         verification.version or "not checked",
@@ -1633,6 +2073,9 @@ def log_row(verification: Verification, retrieved: date) -> str:
 
 
 def _cited_as(source: CitedSource) -> str:
+    if isinstance(source, CitedPage):
+        dated = source.published or "undated"
+        return f"{source.publisher}, {source.title} ({dated})"
     authors = ", ".join(source.authors) + (
         ", et al." if source.has_more_authors else ""
     )
@@ -1651,6 +2094,8 @@ def _cited_as(source: CitedSource) -> str:
 
 
 def _field_summary(verification: Verification) -> str:
+    if isinstance(verification.source, CitedPage):
+        return "title, publisher and date as cited, not checked"
     parts = [
         check.outcome.value + (f" ({check.detail})" if check.detail else "")
         for check in verification.fields
@@ -1672,7 +2117,7 @@ def _claim_summary(claim: ClaimCheck, open_text: str | None) -> str:
     if claim.found_in is not None:
         return f"{claim.claim} ({claim.found_in})"
     hint = f"; full text may be at {open_text}" if open_text else ""
-    return f"{claim.claim} (quote not found in the text read{hint})"
+    return f"{claim.claim} ({claim.problem}{hint})"
 
 
 def _cell(text: str) -> str:
@@ -1696,30 +2141,29 @@ def bib_entry(verification: Verification) -> str | None:
 
     The entry comes from the registry record, not from the cited fields.
     """
-    details = _ready_bib(verification)
-    if details is None:
+    source, details = verification.source, _ready_bib(verification)
+    if details is None or isinstance(source, CitedPage):
         return None
     lines = [
         f"  {name} = {{{value}}},"
-        for name, value in _bib_fields(verification, details)
+        for name, value in _bib_fields(source, verification.venue, details)
         if value
     ]
-    key = verification.source.key
-    return "\n".join([f"@{details.entry_type}{{{key},", *lines, "}"])
+    return "\n".join([f"@{details.entry_type}{{{source.key},", *lines, "}"])
 
 
 def _bib_fields(
-    verification: Verification, details: BibDetails
+    source: CitedPaper, venue_name: str, details: BibDetails
 ) -> list[tuple[str, str]]:
-    source = verification.source
     identifier = source.identifier
     # Identifiers are read by URL macros, so they are not escaped.
-    identifiers = (
-        [("eprint", str(identifier)), ("archivePrefix", "arXiv")]
-        if isinstance(identifier, ArxivId)
-        else [("doi", identifier)]
-    )
-    venue = _latex_escape(verification.venue) if details.venue_field else ""
+    if isinstance(identifier, ArxivId):
+        identifiers = [("eprint", str(identifier)), ("archivePrefix", "arXiv")]
+    elif isinstance(identifier, Isbn):
+        identifiers = [("isbn", str(identifier))]
+    else:
+        identifiers = [("doi", identifier)]
+    venue = _latex_escape(venue_name) if details.venue_field else ""
     return [
         ("author", " and ".join(details.authors)),
         ("title", details.title),
@@ -1754,6 +2198,88 @@ def bib_report(
     ]
     line = f"wrote {len(ready)} of {len(sources)} sources to {path}"
     return f"{line}; left out: {', '.join(left_out)}" if left_out else line
+
+
+# Access list
+
+
+_MARKDOWN_SPECIAL = re.compile(r"[\\`*_\[\]<>#|~]")
+_FILE_NAME_FORBIDDEN = re.compile(r"[^\w.-]")
+# What a DOI may hold that neither ends nor breaks a Markdown autolink.
+_DOI_LINK_SAFE = "/:;()"
+
+
+def access_list(verifications: Sequence[Verification]) -> str:
+    """Markdown listing the wanted DOI papers whose claim could not be checked.
+
+    A paper with a known free copy is left out, as it needs no login. The first
+    MAX_ACCESS_ITEMS are listed in the sources' order and the rest counted.
+    """
+    waiting = [
+        source
+        for v in verifications
+        if v.status is Status.CLAIM_NOT_CHECKED
+        and v.open_text is None
+        and isinstance(source := v.source, CitedPaper)
+        and isinstance(source.identifier, str)
+        and source.wanted is not None
+    ]
+    if not waiting:
+        return "# Papers to open\n\nNo paper is waiting for access.\n"
+    listed = waiting[:MAX_ACCESS_ITEMS]
+    blocks = [
+        "# Papers to open",
+        "No free copy of these is known. Open each link, signing in through your "
+        "institution if the publisher offers it. Save the PDF beside the draft "
+        "under the name given.",
+        "\n".join(
+            _access_item(number, source, pdf_name)
+            for number, (source, pdf_name) in enumerate(
+                zip(listed, _pdf_names(listed), strict=True), start=1
+            )
+        ),
+    ]
+    left_out = len(waiting) - MAX_ACCESS_ITEMS
+    if left_out > 0:
+        subject = _counted(left_out, "more wanted paper")
+        verb = "is" if left_out == 1 else "are"
+        blocks.append(
+            f"{subject} {verb} left out: the list stops at {MAX_ACCESS_ITEMS}."
+        )
+    return "\n\n".join(blocks) + "\n"
+
+
+def _pdf_names(sources: Sequence[CitedPaper]) -> list[str]:
+    """A file name per source from its key, made unique by a counted suffix.
+
+    Keys that differ only in characters a file name cannot hold, such as
+    smith:2020 and smith/2020, would otherwise share one name.
+    """
+    taken: set[str] = set()
+    names = []
+    for source in sources:
+        stem = _FILE_NAME_FORBIDDEN.sub("-", source.key)
+        name, count = f"{stem}.pdf", 1
+        while name in taken:
+            count += 1
+            name = f"{stem}-{count}.pdf"
+        taken.add(name)
+        names.append(name)
+    return names
+
+
+def _access_item(number: int, source: CitedPaper, pdf_name: str) -> str:
+    doi = urllib.parse.quote(str(source.identifier), safe=_DOI_LINK_SAFE)
+    return (
+        f"{number}. {_markdown_line(source.title)}\n"
+        f"   - Link: <https://doi.org/{doi}>\n"
+        f"   - Would settle: {_markdown_line(source.wanted or '')}\n"
+        f"   - Save the PDF as: `{pdf_name}`"
+    )
+
+
+def _markdown_line(text: str) -> str:
+    return _MARKDOWN_SPECIAL.sub(r"\\\g<0>", _WHITESPACE.sub(" ", text).strip())
 
 
 # Draft audit
@@ -1955,7 +2481,7 @@ def _key_finding(
             f"`{key}` is cited but not in the sources",
         )
     status = statuses[key]
-    if status is Status.VERIFIED:
+    if status in _SUPPORTED_STATUSES:
         return None
     severity = (
         Severity.WARNING if status is Status.CLAIM_NOT_CHECKED else Severity.ERROR
@@ -1995,7 +2521,7 @@ def _number_findings(
         if not keys:
             continue
         supported = set().union(*(quoted[key] for key in keys))
-        years = {str(by_key[key].year) for key in keys}
+        years = {_cited_year(by_key[key]) for key in keys}
         names = ", ".join(f"`{key}`" for key in keys)
         findings += (
             AuditFinding(
@@ -2008,6 +2534,12 @@ def _number_findings(
             if _needs_quote(number, years) and number not in supported
         )
     return findings
+
+
+def _cited_year(source: CitedSource) -> str:
+    if isinstance(source, CitedPage):
+        return (source.published or "")[:YEAR_DIGITS]
+    return str(source.year)
 
 
 def _needs_quote(number: str, years: set[str]) -> bool:
@@ -2100,7 +2632,9 @@ def _counted(number: int, noun: str) -> str:
 # Command line
 
 
-def _bib_path_problem(path: Path, sources: str, draft: Path | None) -> str | None:
+def _output_path_problem(
+    path: Path, sources: str, draft: Path | None, bib: Path | None
+) -> str | None:
     if path.is_dir():
         return "it is a directory"
     if not path.parent.is_dir():
@@ -2109,6 +2643,19 @@ def _bib_path_problem(path: Path, sources: str, draft: Path | None) -> str | Non
         return "it is the sources file"
     if draft is not None and path.resolve() == draft.resolve():
         return "it is the draft file"
+    if bib is not None and path.resolve() == bib.resolve():
+        return "it is the BibTeX file"
+    return None
+
+
+def _first_output_problem(args: argparse.Namespace) -> str | None:
+    """Why an output file cannot be written, naming it, or None when all can."""
+    for path, bib in ((args.bib, None), (args.access_list, args.bib)):
+        if path is None:
+            continue
+        problem = _output_path_problem(path, args.sources, args.draft, bib)
+        if problem is not None:
+            return f"cannot write {path}: {problem}"
     return None
 
 
@@ -2118,12 +2665,19 @@ def _write_bib(
     path: Path,
 ) -> bool:
     """Write the BibTeX file and report it. False when it could not be written."""
+    if not _write_output(path, render_bib(verifications)):
+        return False
+    print(bib_report(sources, verifications, path), file=sys.stderr)
+    return True
+
+
+def _write_output(path: Path, text: str) -> bool:
+    """False, with the cause reported, when the file could not be written."""
     try:
-        path.write_text(render_bib(verifications), encoding="utf-8", newline="\n")
+        path.write_text(text, encoding="utf-8", newline="\n")
     except OSError as err:
         print(f"cannot write {path}: {err}", file=sys.stderr)
         return False
-    print(bib_report(sources, verifications, path), file=sys.stderr)
     return True
 
 
@@ -2189,8 +2743,8 @@ def _check_all(
             verifications.append(verification)
             print(log_row(verification, retrieved), flush=True)
     print(f"\n{log_summary(verifications)}")
-    all_verified = all(v.status is Status.VERIFIED for v in verifications)
-    return verifications, 0 if all_verified else 1
+    all_supported = all(v.status in _SUPPORTED_STATUSES for v in verifications)
+    return verifications, 0 if all_supported else 1
 
 
 def _verify_unless_late(
@@ -2222,6 +2776,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="write a BibTeX file of the sources whose cited fields all matched",
     )
     parser.add_argument(
+        "--access-list",
+        type=Path,
+        metavar="PATH",
+        help="list the wanted paywalled papers, with a DOI link for each",
+    )
+    parser.add_argument(
         "--draft",
         type=Path,
         metavar="PATH",
@@ -2232,13 +2792,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    problem = (
-        None
-        if args.bib is None
-        else _bib_path_problem(args.bib, args.sources, args.draft)
-    )
+    problem = _first_output_problem(args)
     if problem is not None:
-        print(f"cannot write {args.bib}: {problem}", file=sys.stderr)
+        print(problem, file=sys.stderr)
         return 2
     # Sources and logs are UTF-8 files; a Windows console defaults to a legacy
     # code page that would garble names on the way in and out.
@@ -2260,9 +2816,11 @@ def main(argv: list[str] | None = None) -> int:
     verifications, code = _run_checks(sources, args.sources, refresh=args.refresh)
     is_latex = args.draft is not None and args.draft.suffix.lower() == ".tex"
     code = _audited_code(draft, is_latex, sources, verifications, code)
-    if args.bib is not None and not _write_bib(sources, verifications, args.bib):
-        return 3
-    return code
+    is_written = args.bib is None or _write_bib(sources, verifications, args.bib)
+    if args.access_list is not None:
+        listing = access_list(verifications)
+        is_written = _write_output(args.access_list, listing) and is_written
+    return code if is_written else 3
 
 
 def _audited_code(
@@ -2294,4 +2852,4 @@ def _run_checks(
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main())  # pragma: no cover: entry point; main is tested directly
