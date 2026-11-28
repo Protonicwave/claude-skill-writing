@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from compare import main
+from grade import MinFound, score
 
 # Per model and case: total, with-skill passed and spend, no-skill passed and spend.
 FIGURES = {
@@ -537,3 +538,125 @@ def test_exits_2_when_a_section_has_no_measured_case(tmp_path: Path) -> None:
     document["models"]["opus"].pop("max_extra_spend")
     reference = write_reference(tmp_path, document)
     assert run_main(write_iteration(tmp_path), reference) == 2
+
+
+KNOWN_PAPERS = tuple((f"10.1000/p{index}",) for index in range(20))
+
+
+def set_found(run: Path, found: int | None) -> None:
+    """Record in the run's grading what grade.py writes for a found-papers check."""
+    grading = json.loads((run / "grading.json").read_text(encoding="utf-8"))
+    deliverable = " ".join(aliases[0] for aliases in KNOWN_PAPERS[:found])
+    check = MinFound(1, KNOWN_PAPERS)
+    entry = score(check, deliverable, "") if found is not None else None
+    grading["expectations"] = (
+        [{"text": entry.text, "passed": entry.passed, "evidence": entry.evidence}]
+        if entry is not None
+        else []
+    )
+    write_json(run / "grading.json", grading)
+
+
+def write_found(
+    case_dir: Path, skill: tuple[int | None, ...], deep: tuple[int, ...]
+) -> None:
+    for index, found in enumerate(skill):
+        set_found(
+            case_dir / ("with_skill" if index == 0 else f"with_skill-{index + 1}"),
+            found,
+        )
+    for index, found in enumerate(deep):
+        name = "deep_research" if index == 0 else f"deep_research-{index + 1}"
+        set_found(case_dir / name, found)
+
+
+def found_iteration(tmp_path: Path) -> Path:
+    """Three skill runs of first-case beside its three deep-research runs."""
+    iteration = write_rival_iteration(tmp_path)
+    case_dir = iteration / "opus" / "first-case"
+    write_run(case_dir, 6, 7, 10, name="with_skill-2")
+    write_run(case_dir, 6, 7, 10, name="with_skill-3")
+    return iteration
+
+
+def test_against_passes_when_the_skill_finds_more_known_papers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    iteration = found_iteration(tmp_path)
+    write_found(iteration / "opus" / "first-case", (16, 0, 17), (15, 15, 20))
+    assert run_against(iteration) == 0
+    assert (
+        "known papers found on first-case: 16 (deep research 15)"
+        in capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize("skill", [(15, 15, 20), (14, 15, 9)])
+def test_against_fails_when_the_skill_finds_no_more_known_papers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], skill: tuple[int, ...]
+) -> None:
+    iteration = found_iteration(tmp_path)
+    write_found(iteration / "opus" / "first-case", skill, (15, 15, 20))
+    assert run_against(iteration) == 1
+    found = sorted(skill)[1]
+    assert (
+        f"first-case found {found} known papers, not more than deep research's 15"
+        in capsys.readouterr().out
+    )
+
+
+def test_against_counts_a_run_with_no_deliverable_as_finding_none(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    iteration = found_iteration(tmp_path)
+    case_dir = iteration / "opus" / "first-case"
+    write_found(case_dir, (16, 17, 18), (15, 15, 20))
+    for name in ("deep_research", "deep_research-2"):
+        grading = json.loads((case_dir / name / "grading.json").read_text("utf-8"))
+        grading["expectations"][0]["evidence"] = "outputs/deliverable.md is missing"
+        write_json(case_dir / name / "grading.json", grading)
+    assert run_against(iteration) == 0
+    assert "(deep research 0)" in capsys.readouterr().out
+
+
+def test_against_exits_2_when_only_some_runs_count_known_papers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    iteration = found_iteration(tmp_path)
+    write_found(iteration / "opus" / "first-case", (16, 17, None), (15, 15, 20))
+    assert run_against(iteration) == 2
+    assert "count known papers in some runs only" in capsys.readouterr().err
+
+
+def test_against_exits_2_when_only_one_arm_counts_known_papers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    iteration = found_iteration(tmp_path)
+    write_found(iteration / "opus" / "first-case", (16, 17, 18), ())
+    assert run_against(iteration) == 2
+    assert "only one arm counts known papers" in capsys.readouterr().err
+
+
+def test_against_exits_2_on_a_found_count_it_cannot_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    iteration = found_iteration(tmp_path)
+    case_dir = iteration / "opus" / "first-case"
+    write_found(case_dir, (16, 17, 18), (15, 15, 20))
+    grading = json.loads((case_dir / "with_skill" / "grading.json").read_text("utf-8"))
+    grading["expectations"][0]["evidence"] = "sixteen"
+    write_json(case_dir / "with_skill" / "grading.json", grading)
+    assert run_against(iteration) == 2
+    assert "'sixteen'" in capsys.readouterr().err
+
+
+def test_against_exits_2_when_a_grading_lists_no_expectations(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    iteration = found_iteration(tmp_path)
+    run = iteration / "opus" / "first-case" / "with_skill"
+    grading = json.loads((run / "grading.json").read_text("utf-8"))
+    del grading["expectations"]
+    write_json(run / "grading.json", grading)
+    assert run_against(iteration) == 2
+    assert "grading to list its expectations" in capsys.readouterr().err

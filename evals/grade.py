@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -25,6 +25,7 @@ DEFAULT_EVALS = Path(__file__).resolve().parent / "evals.json"
 CHECKER = Path(__file__).resolve().parent.parent / "writing" / "scripts" / "check.py"
 DELIVERABLE = Path("outputs") / "deliverable.md"
 QUESTIONS = Path("outputs") / "questions.md"
+MISSING_DELIVERABLE = f"{DELIVERABLE.as_posix()} is missing"
 AUTO_PREFIX = "auto: "
 MAX_INPUT_BYTES = 1_000_000
 CHECKER_TIMEOUT_SECONDS = 60
@@ -36,6 +37,10 @@ MAX_LISTED_ITEMS = 10
 HASHTAG = re.compile(r"(?<![\w#&])#[A-Za-z]\w*")
 SENTENCE_END = re.compile(r"[.!?]+[\"')\]]*(?=\s|$)")
 NOT_PROSE_BLOCK = re.compile(r"^\s*(?:#|[-*+]\s|\d+[.)]\s|>|```|\|)")
+FOUND_TEXT = re.compile(
+    rf"{re.escape(AUTO_PREFIX)}finds at least \d+ of \d+ known items"
+)
+FOUND_EVIDENCE = re.compile(r"found (\d+) of \d+;")
 
 FormatName = Literal["plain", "markdown", "latex"]
 
@@ -424,6 +429,28 @@ def score(
     return Expectation(_describe(check), passed, evidence)
 
 
+def found_count(expectations: Iterable[object]) -> int | None:
+    """The most known items any min_found check of a graded run found.
+
+    None when the run has no min_found check; 0 for a run with no deliverable.
+    ValueError when such a check's evidence is not what this module writes.
+    """
+    counts = []
+    for entry in expectations:
+        if not isinstance(entry, dict) or not FOUND_TEXT.fullmatch(
+            str(entry.get("text"))
+        ):
+            continue
+        evidence = str(entry.get("evidence"))
+        found = FOUND_EVIDENCE.match(evidence)
+        if found is None and evidence != MISSING_DELIVERABLE:
+            raise ValueError(
+                f"expected a found count in the evidence, got {evidence!r}"
+            )
+        counts.append(int(found.group(1)) if found else 0)
+    return max(counts, default=None)
+
+
 def _grade_run(run_dir: Path, cases: Mapping[int, EvalCase]) -> list[Expectation]:
     """Score every check of the run's eval; a missing deliverable fails them all."""
     metadata_path = run_dir.parent / "eval_metadata.json"
@@ -438,8 +465,10 @@ def _grade_run(run_dir: Path, cases: Mapping[int, EvalCase]) -> list[Expectation
     case = cases[eval_id]
     deliverable_path = run_dir / DELIVERABLE
     if not deliverable_path.is_file():
-        missing = f"{DELIVERABLE.as_posix()} is missing"
-        return [Expectation(_describe(check), False, missing) for check in case.checks]
+        return [
+            Expectation(_describe(check), False, MISSING_DELIVERABLE)
+            for check in case.checks
+        ]
     deliverable = read_capped_text(deliverable_path)
     asked = (run_dir / QUESTIONS).is_file()
     return [
