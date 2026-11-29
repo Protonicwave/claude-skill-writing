@@ -4,7 +4,16 @@ Read this when the request asks what is known, what is true now, which option to
 
 This file replaces the budget in `sources-search.md`. The rules of `sources.md` hold. The commands below take the place of step 3 in `SKILL.md`, and its other steps hold.
 
-Never ask. Answer the likeliest reading and name the next one first in the notes. A jurisdiction, date, version or population the request leaves open is also named in the report, with where the answer differs.
+## Ask once, or not at all
+
+Ask only when two readings of the request lead to different searches or different answers, and nothing in the request, its files or the conversation settles which: a term with two literatures, a place whose rules differ, a sweep whose dates or number of papers are unstated. An answer that covers every reading is no substitute when the length cannot do each justice or one reading would be left out. Otherwise ask nothing, and answer the request as it stands. Ask before any search, in one round, and never a second.
+
+- At most three questions, each with two to four options, the recommended one first, and one line on what changes with the answer.
+- Never ask what the request or its files state, what a search can settle, or about length, format or tone, which keep their defaults.
+- A sweep's round may also ask for the papers the student already holds. They become seeds, and the list never presents them as new.
+- Where the host says how to ask, ask that way. Otherwise use `AskUserQuestion`, or, without it, put the questions in one message and end the turn. Where no one can answer, take the recommended options and go on.
+
+After the answers: a question left unanswered, or answered "no preference", takes its recommended option. An answer that contradicts the request loses to the request, and the notes say so. The report's opening says which reading it took. A jurisdiction, date, version or population still open is named in the report, with where the answer differs.
 
 A systematic review (a protocol, documented screening, two screeners) is outside this skill. When one is requested, say so in the notes and deliver a bounded review with its search log.
 
