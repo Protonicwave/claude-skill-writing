@@ -11,8 +11,8 @@ listed. The works are ranked by how many seeds cite them, then by their
 citation counts; a preprint and its published version are listed once, under
 both identifiers, when OpenAlex links them or their titles match. Then one
 request lists the most-cited works that cite the ten highest-ranked papers,
-published on or after `--since` (by default 1 January of the newest seed's
-year) and, with `--terms`, with those words in the title or abstract; they
+published on or after `--since` (by default 1 January of the newest
+review's year) and, with `--terms`, with those words in the title or abstract; they
 are ranked by how many of those ten they cite. A retracted work is flagged.
 
 The top of each list prints as a Markdown table, after a line per seed with
@@ -317,7 +317,11 @@ class _Sweep:
         top = self.cited[:TOP_CITED_FOR_CITING]
         if not top:
             return
-        years = [seed.work.year for seed in self.seeds if seed.work and seed.work.year]
+        years = [
+            seed.work.year
+            for seed in self.seeds
+            if seed.work and seed.work.year and not seed.is_held
+        ]
         self.citing_since = since or (date(max(years), 1, 1) if years else None)
         names = [name for candidate in top for name in candidate.openalex]
         filters = ["cites:" + "|".join(names[:BATCH_SIZE])]
