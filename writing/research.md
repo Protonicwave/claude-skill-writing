@@ -45,7 +45,7 @@ A field's key papers are the ones its reviews cite, and a citation graph finds t
    ```
 
    Cite each by the arXiv ID read, with its quote word for word from that abstract and no `text`. A candidate with no arXiv ID is cited by DOI, with a quote from a saved page or its registry abstract.
-5. Choose by rank within each topic, then by what the abstracts show: a paper is cited only for what its quote states. Cite the seed reviews too. Verify every chosen paper in one `verify.py` run, as below; when it stops at its time limit, run the same command again, which resumes from its cache.
+5. Choose by rank within each topic, then by what the abstracts show: a paper is cited only for what its quote states. Cite the seed reviews too. A candidate every seed cites is a key paper: cite it where its topic is discussed or, when the length cannot discuss it, in a closing list of other key papers with its identifier, within the length. Verify every chosen paper in one `verify.py` run, as below; when it stops at its time limit, run the same command again, which resumes from its cache.
 6. When the request wants more papers than its length can discuss, or over 60, the review cites what its argument needs, and the rest go in `reading-list.md` beside it, grouped by topic, with a BibTeX file from `verify.py --bib references.bib`.
 
 ## Researcher brief
