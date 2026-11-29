@@ -38,13 +38,13 @@ A field's key papers are the ones its reviews cite, and a citation graph finds t
 
    Each seed line gives the review's title, so a wrong identifier shows. When a seed lists fewer than half the references its text gives, save its full text and read its reference list for the topics requested. A textbook or a general method from another field, such as an optimiser, is a lead, not a field paper.
 3. Write `coverage.md`: each topic the request names, with the candidates whose titles place them in it, in rank order. A topic with fewer than two candidates, or with none newer than the newest review, is thin. Only thin topics become angles, searched as above. Look for the four added questions among the candidates first.
-4. Read the abstracts of the candidates you may cite in one request, at most 50 arXiv IDs a request:
+4. Read the abstracts of the candidates you may cite, one request for every 50 arXiv IDs:
 
    ```
    curl -s "https://export.arxiv.org/api/query?id_list=<arXiv IDs, comma-separated>&max_results=50" -o abstracts.xml
    ```
 
-   Cite each by the arXiv ID read, with its quote word for word from that abstract and no `text`. A candidate with no arXiv ID is cited by DOI, with a quote from a saved page or its registry abstract.
+   Cite each by the arXiv ID read, with its quote word for word from that abstract and the `text` field left out, so `verify.py` reads the abstract. A candidate with no arXiv ID is cited by DOI, with a quote from a saved page or its registry abstract.
 5. Choose by rank within each topic, then by what the abstracts show: a paper is cited only for what its quote states. Cite the seed reviews too. A candidate every review cites, its `reviews` in `sweep.jsonl` equal to the number of reviews, is a key paper: cite it where its topic is discussed or, when the length cannot discuss it, in a closing list of other key papers with its identifier, within the length. Verify every chosen paper in one `verify.py` run, as below; when it stops at its time limit, run the same command again, which resumes from its cache.
 6. When the request wants more papers than its length can discuss, or over 60, the review cites what its argument needs, and the rest go in `reading-list.md` beside it, grouped by topic, with a BibTeX file from `verify.py --bib references.bib`.
 
