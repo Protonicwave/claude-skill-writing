@@ -38,7 +38,7 @@ HASHTAG = re.compile(r"(?<![\w#&])#[A-Za-z]\w*")
 SENTENCE_END = re.compile(r"[.!?]+[\"')\]]*(?=\s|$)")
 NOT_PROSE_BLOCK = re.compile(r"^\s*(?:#|[-*+]\s|\d+[.)]\s|>|```|\|)")
 FOUND_TEXT = re.compile(
-    rf"{re.escape(AUTO_PREFIX)}finds at least \d+ of \d+ known items"
+    rf"{re.escape(AUTO_PREFIX)}finds at least \d+ of (\d+) known items"
 )
 FOUND_EVIDENCE = re.compile(r"found (\d+) of \d+;")
 
@@ -448,6 +448,17 @@ def found_count(expectations: Iterable[object]) -> int | None:
                 f"expected a found count in the evidence, got {evidence!r}"
             )
         counts.append(int(found.group(1)) if found else 0)
+    return max(counts, default=None)
+
+
+def known_count(expectations: Iterable[object]) -> int | None:
+    """The most known items any min_found check of a graded run lists, or None."""
+    counts = [
+        int(known.group(1))
+        for entry in expectations
+        if isinstance(entry, dict)
+        and (known := FOUND_TEXT.fullmatch(str(entry.get("text"))))
+    ]
     return max(counts, default=None)
 
 

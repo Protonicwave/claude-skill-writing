@@ -605,6 +605,14 @@ def test_against_fails_when_the_skill_finds_no_more_known_papers(
     )
 
 
+def test_against_passes_when_both_arms_find_every_known_paper(
+    tmp_path: Path,
+) -> None:
+    iteration = found_iteration(tmp_path)
+    write_found(iteration / "opus" / "first-case", (20, 20, 20), (20, 20, 20))
+    assert run_against(iteration) == 0
+
+
 def test_against_counts_a_run_with_no_deliverable_as_finding_none(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

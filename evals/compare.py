@@ -15,10 +15,10 @@ model's deep_research entry lists, the median with_skill figures with the
 median of the deep_research/, deep_research-2/ and later runs of the same
 iteration. It fails when the skill scores below deep research or spends no
 less on any case, when on a case with a min_found check its median count of
-known papers found is not above deep research's, and when the gap search's
-extra spend (the skill's median spend on the budget case less its
-baseline_usd) exceeds max_share_of_rival of deep research's median spend on
-that case.
+known papers found is not above deep research's, unless it is every one, and
+when the gap search's extra spend (the skill's median spend on the budget
+case less its baseline_usd) exceeds max_share_of_rival of deep research's
+median spend on that case.
 
 A case whose with_skill and without_skill figures are both null has no
 reference yet: the reference comparison names it and leaves it out, and the
@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
-from grade import found_count, read_capped_text
+from grade import found_count, known_count, read_capped_text
 from spend import Prices, load_prices, run_spend
 
 DEFAULT_REFERENCE = Path(__file__).resolve().parent / "reference.json"
@@ -54,6 +54,8 @@ class Figures:
     spend: float
     # Known papers the runs cite, for a case with a min_found check.
     found: float | None = None
+    # The known papers the case lists, which a run cannot find more of.
+    known: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +248,7 @@ def _run(run: Path, expected_total: int, prices: Prices) -> Figures:
         _count(summary, "passed", run),
         run_spend(run, prices),
         found_count(expectations),
+        known_count(expectations),
     )
 
 
@@ -269,6 +272,7 @@ def load_case(
         median(item.passed for item in figures),
         median(item.spend for item in figures),
         median(founds) if founds else None,
+        max((item.known for item in figures if item.known is not None), default=None),
     )
 
 
@@ -389,7 +393,13 @@ def against_failures(
                 f"deep research's ${deep_runs[name].spend:.2f}"
             )
         papers, rival_papers = skill[name].found, deep_runs[name].found
-        if papers is not None and rival_papers is not None and papers <= rival_papers:
+        known = skill[name].known
+        if (
+            papers is not None
+            and rival_papers is not None
+            and papers <= rival_papers
+            and (known is None or papers < known)
+        ):
             found.append(
                 f"{name} found {papers:g} known papers, "
                 f"not more than deep research's {rival_papers:g}"
