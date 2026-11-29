@@ -13,7 +13,9 @@ both identifiers, when OpenAlex links them or their titles match. Then one
 request lists the most-cited works that cite the ten highest-ranked papers,
 published on or after `--since` (by default 1 January of the newest
 review's year) and, with `--terms`, with those words in the title or abstract; they
-are ranked by how many of those ten they cite. A retracted work is flagged.
+are ranked by how many of those ten they cite. A retracted work is flagged,
+and each line of the file counts the reviews citing the work apart from the
+held papers.
 
 The top of each list prints as a Markdown table, after a line per seed with
 its number of references in OpenAlex; every candidate goes to the `--out`
@@ -528,6 +530,9 @@ def render_candidates(result: SweepResult) -> str:
                 "list": kind,
                 "rank": rank,
                 "seeds": len(candidate.seeds),
+                "reviews": sum(
+                    not result.seeds[index].is_held for index in candidate.seeds
+                ),
                 "cites_top": candidate.cites_top,
                 "cited_by": candidate.cited_by,
                 "year": candidate.year,

@@ -683,3 +683,19 @@ def test_a_held_paper_does_not_move_the_default_start_date(
 
     filters = FakeOpenAlex.filters(registry.requested[-1])
     assert filters["from_publication_date"] == "2024-01-01"
+
+
+def test_counts_the_reviews_citing_each_work_apart_from_held_papers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seeds = two_reviews([1, 2], [1, 2])
+    seeds["10.1000/mine"] = record(3, doi="10.1000/mine", refs=[2])
+    registry = FakeOpenAlex(seeds, [record(1), record(2)])
+    out = tmp_path / "sweep.jsonl"
+
+    assert run_main(monkeypatch, registry, out, "--held", "10.1000/mine") == 0
+
+    assert [(row["openalex"], row["seeds"], row["reviews"]) for row in listed(out)] == [
+        (["W2"], 3, 2),
+        (["W1"], 2, 2),
+    ]
