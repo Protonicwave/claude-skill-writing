@@ -148,7 +148,6 @@ class SweepResult:
     citing: tuple[Candidate, ...]
     citing_since: date | None
     unresolved: int
-    held_keys: frozenset[str]
     problem: str | None
 
 
@@ -242,20 +241,12 @@ def sweep(
         run.fetch_citing(since, terms)
     except (RegistryUnavailableError, MalformedAnswerError, _StoppedError) as err:
         run.problem = str(err)
-    held_keys = frozenset(
-        key
-        for seed in run.seeds
-        if seed.is_held
-        for key in identifier_keys(seed.identifier)
-        | (seed.work.keys if seed.work else frozenset())
-    )
     return SweepResult(
         tuple(run.seeds),
         tuple(run.cited),
         tuple(run.citing),
         run.citing_since,
         run.unresolved,
-        held_keys,
         run.problem,
     )
 
@@ -486,8 +477,19 @@ def _seed_line(number: int, seed: Seed) -> str:
     )
 
 
+def _held_keys(seeds: Sequence[Seed]) -> frozenset[str]:
+    return frozenset(
+        key
+        for seed in seeds
+        if seed.is_held
+        for key in identifier_keys(seed.identifier)
+        | (seed.work.keys if seed.work else frozenset())
+    )
+
+
 def render_report(result: SweepResult, out: Path) -> str:
     """The seed lines, a summary, and the top of each list as a table."""
+    held = _held_keys(result.seeds)
     lines = [_seed_line(n, seed) for n, seed in enumerate(result.seeds, start=1)]
     lines.append(
         f"{len(result.cited)} works cited by the seeds; {result.unresolved} "
@@ -499,7 +501,7 @@ def render_report(result: SweepResult, out: Path) -> str:
     header = "| Rank | {} | Cited by | Year | Identifiers | Title | Held | Retracted |"
     lines += ["", "## Cited by the seeds", "", header.format("Seeds"), "|---" * 8 + "|"]
     lines += [
-        _row(rank, len(c.seeds), c, result.held_keys)
+        _row(rank, len(c.seeds), c, held)
         for rank, c in enumerate(result.cited[:PRINTED_CITED_ROWS], start=1)
     ]
     if len(result.cited) > PRINTED_CITED_ROWS:
@@ -513,7 +515,7 @@ def render_report(result: SweepResult, out: Path) -> str:
         "|---" * 8 + "|",
     ]
     lines += [
-        _row(rank, c.cites_top, c, result.held_keys)
+        _row(rank, c.cites_top, c, held)
         for rank, c in enumerate(result.citing[:PRINTED_CITING_ROWS], start=1)
     ]
     if len(result.citing) > PRINTED_CITING_ROWS:
@@ -523,6 +525,7 @@ def render_report(result: SweepResult, out: Path) -> str:
 
 def render_candidates(result: SweepResult) -> str:
     """Every candidate as a JSON line, the cited list first, each in rank order."""
+    held = _held_keys(result.seeds)
     lines = []
     for kind, candidates in (("cited", result.cited), ("citing", result.citing)):
         for rank, candidate in enumerate(candidates, start=1):
@@ -540,7 +543,7 @@ def render_candidates(result: SweepResult) -> str:
                 "doi": candidate.doi,
                 "arxiv": candidate.arxiv,
                 "openalex": list(candidate.openalex),
-                "held": bool(candidate.keys & result.held_keys),
+                "held": bool(candidate.keys & held),
                 "retracted": candidate.is_retracted,
             }
             lines.append(json.dumps(record, ensure_ascii=False))
