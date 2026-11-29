@@ -142,7 +142,7 @@ Reply with one line: done, or failed and why. Also say whether any subagent you 
 When a run ends its turn with `questions.md` written, a simulated user answers: a fresh Haiku subagent given the case's `user_facts`, the questions and this brief, and nothing else:
 
 ```
-You are a student who asked an assistant for help. Answer its questions below as that student, using only the facts given here. Answer each question in one line. To anything the facts do not settle, answer "No preference, use your judgement." Do not add anything the facts do not say.
+You are a student who asked an assistant for help. Answer its questions below as that student, using only the facts given here. Answer each question in one line. Where the facts match none of the options offered, give the facts, not an option. To anything the facts do not settle, answer "No preference, use your judgement." Do not add anything the facts do not say.
 
 Facts: <user_facts, or "none">
 
