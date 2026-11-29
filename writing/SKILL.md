@@ -28,9 +28,9 @@ A named tone ("warmer", "shorter") also needs `voice.md`. Everywhere: UK spellin
 Read everything the tier names in one turn.
 
 - **Light**, a message or an edit the request spells out: the register, unless the request names every change. Run only `scripts/check.py`, fixing only your own words.
-- **Research**, a question or field to investigate, no student work to write up: `research.md`, `registers/research.md`, `clarity.md`, `tells.md`, `sources.md`.
+- **Research**, a question or field to investigate, no student work to write up: `research.md`, `scripts/sweep.py`, `registers/research.md`, `clarity.md`, `tells.md`, `sources.md`.
 - **Full**, other text drawing on published work: the Standard files, `review.md`, `sources.md` with `scripts/save_page.py` and `scripts/find_record.py`, `sources-search.md` with `scripts/gap_search.py`.
-- **Standard**, anything else: the register, `clarity.md`, `tells.md`, and `review.md` for a rubric, an explainer or over 400 words.
+- **Standard**, anything else: the register, `clarity.md`, `tells.md`, `review.md` for a rubric, an explainer or over 400 words.
 
 Never open a script's source. After spawning a subagent, end the turn; never poll or sleep. Revise with edits, not rewrites.
 

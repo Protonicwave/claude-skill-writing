@@ -10,6 +10,7 @@ A skill for Claude that writes and edits prose people read (reports, dissertatio
 - `writing/scripts/save_page.py`: saves a public page or a supplied file as text with a record of its origin, built on the verifier. A PDF needs `pdftotext`.
 - `writing/scripts/find_record.py`: the search for a title's record in four registries, built on the verifier and the gap search.
 - `writing/scripts/gap_search.py`: the search for published work that closes a stated gap, built on the verifier.
+- `writing/scripts/sweep.py`: the ranking of a field's papers from the citations of its published reviews, built on the gap search.
 - `install.py`: installs the skill and builds the upload zip.
 - `evals/`: the eval set, its input files, the grader, and the scripts that price runs from their transcripts, hide the arm from graders, compare runs with the reference and compare two arms on time.
 - `tests/`: checker rules, verifier, grader, eval scripts, skill structure and installer.
@@ -84,6 +85,15 @@ python writing/scripts/gap_search.py --log notes/gap-search.md "neural network s
 
 It takes exactly three queries of two to eight words and sends each once to the OpenAlex search and once to the arXiv search, where every word must match. It keeps at most five hits from each answer and lists a work found more than once, or held by both registries, once. Each hit prints on one line with its identifiers, year, title, the first 300 characters of its abstract and the requests that found it; the output stops at 12,000 characters, and the rest are only in the log. The log is Markdown: the date, the queries, each request's URL and outcome, and every hit. Responses share the verifier's 24-hour cache, `sources.cache.json` beside the log. No request starts after 120 seconds. It exits 0 when every request was answered, 1 when a registry was unavailable, sent a malformed answer or a request was not started in time (the other hits still print), 2 for invalid queries or a log folder that does not exist, and 3 when the log cannot be written.
 
+The sweep ranks a field's candidate papers from the citations of two or three of its published reviews:
+
+```
+python writing/scripts/sweep.py 2402.09402 2402.11014 --terms "neural network quantum states" --out notes/sweep.jsonl
+python writing/scripts/sweep.py 10.1145/3626235 --held 2006.11239 --since 2024 --out notes/sweep.jsonl
+```
+
+Each seed, a DOI or arXiv identifier, is looked up in OpenAlex, and every work it cites is fetched, 50 to a request. A paper the user holds, given with `--held` (repeated for each), is a seed too and is marked as held wherever it is listed. Works are ranked by how many seeds cite them, then by their citation counts. A preprint and its published version are listed once, under both identifiers, when OpenAlex links them or their titles, of four words or more, match. Then one request lists the 50 most-cited works that cite the ten highest-ranked papers, published on or after `--since` (YYYY-MM-DD or YYYY; by default 1 January of the newest seed's year) and, with `--terms` (one to eight words, no comma), holding those words in the title or abstract; they are ranked by how many of the ten they cite. Already listed works and the seeds are left out of that list, and a retracted work is flagged in both. The output gives a line per seed with its number of references in OpenAlex, so a seed OpenAlex links poorly shows, then the top 60 cited works and the top 20 citing works as Markdown tables. Every candidate goes to the `--out` file, one JSON object a line, with its list, rank, seed count, citation count, year, title, identifiers and the held and retracted flags. It uses no model and adds the OpenAlex key from `OPENALEX_API_KEY` as the verifier does, at OpenAlex's ten requests a second. Responses share the verifier's 24-hour cache, `sources.cache.json` beside the output, so a rerun to another output name in the same folder makes no repeat requests. At most 20 seeds and 5,000 cited works are taken; the rest are counted as not returned. No request starts after 120 seconds. It exits 0 when the sweep is complete, 1 when no seed is in OpenAlex or it stopped early on a registry failure, a malformed answer or the time limit (what it found is still printed, written and marked partial), 2 for invalid arguments, a folder that does not exist or an output name that is taken, and 3 when the output cannot be written.
+
 ## Development
 
 ```
@@ -94,11 +104,11 @@ uv run mypy
 uv run vulture writing/scripts install.py tests evals --min-confidence 80
 ```
 
-The eval scripts that grade, price, hide, compare and time runs, the gap search, the page saver, the record finder and the verifier need full branch coverage, and the locked dependencies are audited:
+The eval scripts that grade, price, hide, compare and time runs, the gap search, the sweep, the page saver, the record finder and the verifier need full branch coverage, and the locked dependencies are audited:
 
 ```
 uv run coverage run --branch --source=evals,writing/scripts -m pytest
-uv run coverage report --show-missing --fail-under=100 --include=evals/grade.py,evals/spend.py,evals/compare.py,evals/blind.py,evals/speed.py,evals/verify_timing.py,writing/scripts/find_record.py,writing/scripts/gap_search.py,writing/scripts/save_page.py,writing/scripts/verify.py
+uv run coverage report --show-missing --fail-under=100 --include=evals/grade.py,evals/spend.py,evals/compare.py,evals/blind.py,evals/speed.py,evals/verify_timing.py,writing/scripts/find_record.py,writing/scripts/gap_search.py,writing/scripts/save_page.py,writing/scripts/sweep.py,writing/scripts/verify.py
 uv run coverage erase
 uv export --format pylock.toml --no-emit-project -o <scratch>/pylock.toml && uv run pip-audit --locked <scratch>
 ```
