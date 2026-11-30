@@ -14,9 +14,11 @@ With --against deep_research the run instead compares, on each case the
 model's deep_research entry lists, the median with_skill figures with the
 median of the deep_research/, deep_research-2/ and later runs of the same
 iteration. It fails when the skill scores below deep research or spends no
-less on any case, and when the gap search's extra spend (the skill's median
-spend on the budget case less its baseline_usd) exceeds max_share_of_rival of
-deep research's median spend on that case.
+less on any case, when on a case with a min_found check its median count of
+known papers found is not above deep research's, unless it is every one, and
+when the gap search's extra spend (the skill's median spend on the budget
+case less its baseline_usd) exceeds max_share_of_rival of deep research's
+median spend on that case.
 
 A case whose with_skill and without_skill figures are both null has no
 reference yet: the reference comparison names it and leaves it out, and the
@@ -39,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
-from grade import read_capped_text
+from grade import found_count, known_count, read_capped_text
 from spend import Prices, load_prices, run_spend
 
 DEFAULT_REFERENCE = Path(__file__).resolve().parent / "reference.json"
@@ -50,6 +52,10 @@ DEEP_RESEARCH = "deep_research"
 class Figures:
     passed: float
     spend: float
+    # Known papers the runs cite, for a case with a min_found check.
+    found: float | None = None
+    # The known papers the case lists, which a run cannot find more of.
+    known: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +241,15 @@ def _run(run: Path, expected_total: int, prices: Prices) -> Figures:
         raise ValueError(
             f"{run} has {total} expectations, reference has {expected_total}"
         )
-    return Figures(_count(summary, "passed", run), run_spend(run, prices))
+    expectations = grading.get("expectations")
+    if not isinstance(expectations, list):
+        raise ValueError(f"expected {run} grading to list its expectations")
+    return Figures(
+        _count(summary, "passed", run),
+        run_spend(run, prices),
+        found_count(expectations),
+        known_count(expectations),
+    )
 
 
 def load_case(
@@ -251,8 +265,14 @@ def load_case(
     if not runs:
         raise ValueError(f"{case_dir} has no {arm} run")
     figures = [_run(run, total, prices) for run in runs]
+    founds = [item.found for item in figures if item.found is not None]
+    if founds and len(founds) < len(figures):
+        raise ValueError(f"{case_dir} {arm} runs count known papers in some runs only")
     return Figures(
-        median(item.passed for item in figures), median(item.spend for item in figures)
+        median(item.passed for item in figures),
+        median(item.spend for item in figures),
+        median(founds) if founds else None,
+        max((item.known for item in figures if item.known is not None), default=None),
     )
 
 
@@ -372,6 +392,18 @@ def against_failures(
                 f"{name} spent ${skill[name].spend:.2f}, not below "
                 f"deep research's ${deep_runs[name].spend:.2f}"
             )
+        papers, rival_papers = skill[name].found, deep_runs[name].found
+        known = skill[name].known
+        if (
+            papers is not None
+            and rival_papers is not None
+            and papers <= rival_papers
+            and (known is None or papers < known)
+        ):
+            found.append(
+                f"{name} found {papers:g} known papers, "
+                f"not more than deep research's {rival_papers:g}"
+            )
     extra, limit = _gap_search_spend(entry.budget, skill, deep_runs)
     if extra > limit:
         found.append(
@@ -400,6 +432,12 @@ def _against_table(
         f"(budget ${limit:.2f}, {entry.budget.max_share_of_rival:.0%} "
         f"of deep research's ${deep_runs[entry.budget.case].spend:.2f})"
     )
+    lines.extend(
+        f"known papers found on {name}: {papers:g} "
+        f"(deep research {deep_runs[name].found:g})"
+        for name in entry.cases
+        if (papers := skill[name].found) is not None
+    )
     return lines
 
 
@@ -417,6 +455,8 @@ def _compare_with_deep_research(
         case_dir = iteration / model / name
         skill[name] = load_case(case_dir, totals[name], prices)
         deep_runs[name] = load_case(case_dir, totals[name], prices, DEEP_RESEARCH)
+        if (skill[name].found is None) != (deep_runs[name].found is None):
+            raise ValueError(f"{case_dir}: only one arm counts known papers")
     print("\n".join(_against_table(entry, totals, skill, deep_runs)))
     found = against_failures(entry, skill, deep_runs, totals)
     for failure in found:

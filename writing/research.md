@@ -4,17 +4,49 @@ Read this when the request asks what is known, what is true now, which option to
 
 This file replaces the budget in `sources-search.md`. The rules of `sources.md` hold. The commands below take the place of step 3 in `SKILL.md`, and its other steps hold.
 
-Never ask. Answer the likeliest reading and name the next one first in the notes. A jurisdiction, date, version or population the request leaves open is also named in the report, with where the answer differs.
+## Ask once, or not at all
+
+Ask only when two readings of the request lead to different searches or different answers, and nothing in the request, its files or the conversation settles which: a term with two literatures, a place whose rules differ, a sweep whose dates or number of papers are unstated. An answer that covers every reading is no substitute when the length cannot do each justice or one reading would be left out. Otherwise ask nothing, and answer the request as it stands. Ask before any search, in one round, and never a second.
+
+- At most three questions, each with two to four options, the recommended one first, and one line on what changes with the answer.
+- Never ask what the request or its files state, what a search can settle, or about length, format or tone, which keep their defaults.
+- A sweep's round may also ask for the papers the student already holds. They become seeds, and the list never presents them as new.
+- Where the host says how to ask, ask that way. Otherwise use `AskUserQuestion`, or, without it, put the questions in one message and end the turn. Where no one can answer, take the recommended options and go on.
+
+After the answers: a question left unanswered, or answered "no preference", takes its recommended option. An answer that contradicts the request loses to the request, and the notes say so. The report's opening says which reading it took. A jurisdiction, date, version or population still open is named in the report, with where the answer differs.
 
 A systematic review (a protocol, documented screening, two screeners) is outside this skill. When one is requested, say so in the notes and deliver a bounded review with its search log.
 
 ## Plan the coverage
 
 1. Split the request into every question it asks, and write each as a question with a checkable answer. Add four that a request rarely states: what changed recently and when, with every earlier date or figure it replaced, who disagrees and why, what independent researchers, auditors or regulators have published about each interested party, and what holds in the neighbouring case (the other nation, version or group).
-2. Group them into one to six angles that need no knowledge of each other, by kind of source rather than by option: the prices of every product compared are one angle, their independent security research another. Take the fewest that cover the questions: each researcher pays its own starting cost. Search each question across all the options at once as well as one by one, because work that covers several of them is found only that way. A question with one kind of source is one or two angles. A field review has about one angle per two topics. Whether something works is an angle of its own: a review of the evidence, then at least two studies that found an effect and two that found none, so the difference can be explained.
+2. Group them into one to six angles that need no knowledge of each other, by kind of source rather than by option: the prices of every product compared are one angle, their independent security research another. Take the fewest that cover the questions: each researcher pays its own starting cost. Search each question across all the options at once as well as one by one, because work that covers several of them is found only that way. A question with one kind of source is one or two angles. A field review starts with the sweep below, and its angles are only the topics the sweep leaves thin. Whether something works is an angle of its own: a review of the evidence, then at least two studies that found an effect and two that found none, so the difference can be explained.
 3. **One to three angles**: search in this chat. Three researchers cost about a quarter more than this chat searching the same three angles, and found nothing it missed. **Four to six**: one researcher per angle, all spawned at once. Wait for every reply before checking. When this chat runs on Sonnet or a smaller model, search every angle here instead: a Sonnet researcher costs as much as the calls it saves.
 
 Limits: 15 tool calls per angle, 10 per second-round researcher, 130 in all. Several saves and searches chained in one command are one call, so batch them. Where agents cannot start, or a researcher fails, search that angle here within its limit, or name it as a gap.
+
+## Sweep a field
+
+A field's key papers are the ones its reviews cite, and a citation graph finds them without a search per paper. Sweep before any angle when the request asks what a field contains or for a review of one.
+
+1. Find two or three published reviews of the field, the newest first, from 2022 or later where they exist, with one web search or `find_record.py`. Papers the student holds are seeds too.
+2. Run the sweep, with the field's name in two to four words as its terms:
+
+   ```
+   python -I "<this skill's directory>/scripts/sweep.py" <review IDs> --held <each paper the student holds> --terms "<field>" --out sweep.jsonl > sweep.md
+   ```
+
+   Each seed line gives the review's title, so a wrong identifier shows. When a seed lists fewer than half the references its text gives, save its full text and read its reference list for the topics requested. A textbook or a general method from another field, such as an optimiser, is a lead, not a field paper.
+3. Write `coverage.md`: each topic the request names, with the candidates whose titles place them in it, in rank order. A topic with fewer than two candidates, or with none newer than the newest review, is thin. Only thin topics become angles, searched as above. Look for the four added questions among the candidates first.
+4. Read the abstracts of the candidates you may cite, one request for every 50 arXiv IDs:
+
+   ```
+   curl -s "https://export.arxiv.org/api/query?id_list=<arXiv IDs, comma-separated>&max_results=50" -o abstracts.xml
+   ```
+
+   Cite each by the arXiv ID read, with its quote word for word from that abstract and the `text` field left out, so `verify.py` reads the abstract. A candidate with no arXiv ID is cited by DOI, with a quote from a saved page or its registry abstract.
+5. Choose by rank within each topic, then by what the abstracts show: a paper is cited only for what its quote states. Cite the seed reviews too. A candidate every review cites, its `reviews` in `sweep.jsonl` equal to the number of reviews, is a key paper: cite it where its topic is discussed or, when the length cannot discuss it, in a closing list of other key papers with its identifier, within the length. Verify every chosen paper in one `verify.py` run, as below; when it stops at its time limit, run the same command again, which resumes from its cache.
+6. When the request wants more papers than its length can discuss, or over 60, the review cites what its argument needs, and the rest go in `reading-list.md` beside it, grouped by topic, with a BibTeX file from `verify.py --bib references.bib`.
 
 ## Researcher brief
 
@@ -28,7 +60,7 @@ Questions: <this angle's questions>. Context: <the request's dates, place, reade
 Read: for papers only, "One claim at a time" and "Following citations" in <this skill's directory>/sources-search.md.
 Change: only new files in <folder>: <angle>.jsonl and saved texts whose names start <angle>-.
 Budget: 15 tool calls at most. Chain saves and greps into one command. Start no agents.
-Find: web search for pages, with two or three different queries in one turn; for papers, registry searches with at most one OpenAlex search. For a field, find two published reviews first, take the works they cite most, then search for work newer than them.
+Find: web search for pages, with two or three different queries in one turn; for papers, registry searches with at most one OpenAlex search. For a topic of a field, search for work on it newer than the reviews in Ruled out.
 Save: python -I "<this skill's directory>/scripts/save_page.py" "<address>" <angle>-<name>.txt, then grep it for the passage. A search snippet or a fetch tool's summary is a lead, never a source. A refusal is final: use another source. Identifier unknown: python -I "<this skill's directory>/scripts/find_record.py" "<title>", which counts as the OpenAlex search.
 Rank: primary document, data or paper; official body; named expert or reporter; anything else is only a lead. Cite a study itself, not a comment, press release or news item about it, unless its text cannot be read, and then say so. A vendor is primary for its own price and features, biased on its own security and on rivals. Prefer two independent sources for a point the answer rests on, and look for one that disagrees.
 Write: <angle>.jsonl, one source a line, with the file-writing tool:

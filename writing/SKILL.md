@@ -28,18 +28,18 @@ A named tone ("warmer", "shorter") also needs `voice.md`. Everywhere: UK spellin
 Read everything the tier names in one turn.
 
 - **Light**, a message or an edit the request spells out: the register, unless the request names every change. Run only `scripts/check.py`, fixing only your own words.
-- **Research**, a question or field to investigate, no student work to write up: `research.md`, `registers/research.md`, `clarity.md`, `tells.md`, `sources.md`.
+- **Research**, a question or field to investigate, no student work to write up: `research.md`, `scripts/sweep.py`, `registers/research.md`, `clarity.md`, `tells.md`, `sources.md`.
 - **Full**, other text drawing on published work: the Standard files, `review.md`, `sources.md` with `scripts/save_page.py` and `scripts/find_record.py`, `sources-search.md` with `scripts/gap_search.py`.
-- **Standard**, anything else: the register, `clarity.md`, `tells.md`, and `review.md` for a rubric, an explainer or over 400 words.
+- **Standard**, anything else: the register, `clarity.md`, `tells.md`, `review.md` for a rubric, an explainer or over 400 words.
 
 Never open a script's source. After spawning a subagent, end the turn; never poll or sleep. Revise with edits, not rewrites.
 
 ## Decisions
 
-Decide every choice about the text and log it, including how each finding or forwarded comment is settled.
+Decide every choice about the text and log it, including how each finding or comment is settled.
 
 - Never decide a fact only the student has, such as a result or date: mark it. Never send or publish.
-- Never ask. When one draft cannot serve two readings, write the likelier and name the other first in the notes.
+- Never ask, except once in research mode. When one draft cannot serve two readings, write the likelier and name the other first in the notes.
 - Settle reader, length (default paragraph: at most 250 words), format, tone, deadline, scope: each is given, defaulted and logged, or marked.
 - Before drafting, write three to six yes/no tests from the request, rubric and notes, and give them to the examiner.
 - The notes end with a judgement log of choices the student might reverse, each with its reason and how to change it. A literal edit gets one or two sentences and no log.
@@ -48,7 +48,7 @@ Decide every choice about the text and log it, including how each finding or for
 
 1. A rubric, handbook, template, word limit or supervisor's instruction outranks this skill: read it first.
 2. Name the claim and the evidence, one sentence each.
-3. Facts come only from the student's data, notes, code and results, or from verified sources, never from memory. A gap stays visible: `[DATA NEEDED: what]`, `[CITATION NEEDED: claim]`, or the markers `sources.md` defines.
+3. Facts come only from the student's data, notes, code, results or verified sources, never from memory. A gap stays visible: `[DATA NEEDED: what]`, `[CITATION NEEDED: claim]`, or the markers `sources.md` defines.
 4. A sample of the student's own writing sets the style: match its sentence length, "I" or "we", connectives and formality. Without one, read `exemplars.md` for work over 800 words.
 
 ## Process
@@ -68,4 +68,4 @@ Decide every choice about the text and log it, including how each finding or for
 
 ## Editing the student's text
 
-Keep their meaning, facts and voice; change only what the rules require. Never add claims, sources or numbers; mark gaps instead. After a large change, name the main kinds of edit.
+Keep their meaning, facts and voice; change only what the rules require. Never add claims, sources or numbers; mark gaps instead. After a large change, name the kinds of edit.

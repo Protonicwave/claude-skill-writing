@@ -6,6 +6,7 @@ import pytest
 from grade import (
     AUTO_PREFIX,
     DEFAULT_EVALS,
+    Asked,
     Check,
     CheckerClean,
     ContainsAny,
@@ -16,6 +17,7 @@ from grade import (
     MaxWords,
     MinFound,
     NumbersFromInputs,
+    found_count,
     load_cases,
     main,
     score,
@@ -154,6 +156,55 @@ def test_load_cases_rejects_a_malformed_min_found(
     path = write_evals(tmp_path, [case(checks=[{"kind": "min_found", **spec}])])
     with pytest.raises(ValueError, match=message):
         load_cases(path)
+
+
+@pytest.mark.parametrize(
+    ("case_expects", "questions_written", "passed"),
+    [
+        (True, True, True),
+        (True, False, False),
+        (False, True, False),
+        (False, False, True),
+    ],
+)
+def test_asked_passes_only_when_asking_matches_the_case(
+    tmp_path: Path, *, case_expects: bool, questions_written: bool, passed: bool
+) -> None:
+    spec = {"kind": "asked", "expected": case_expects}
+    (check,) = load_cases(write_evals(tmp_path, [case(checks=[spec])]))[1].checks
+    result = score(check, "Report.", INPUTS, questions_written=questions_written)
+    assert result.passed is passed
+    assert result.evidence == (
+        "questions.md written" if questions_written else "no questions.md"
+    )
+
+
+def test_asked_names_what_the_case_expects() -> None:
+    assert score(Asked(expected=True), "", INPUTS).text == (
+        f"{AUTO_PREFIX}asks the user before answering"
+    )
+    assert score(Asked(expected=False), "", INPUTS).text == (
+        f"{AUTO_PREFIX}answers without asking the user"
+    )
+
+
+@pytest.mark.parametrize("expected", [None, "yes", 1])
+def test_load_cases_rejects_an_asked_check_without_a_boolean(
+    tmp_path: Path, expected: object
+) -> None:
+    spec = {"kind": "asked", "expected": expected}
+    with pytest.raises(ValueError, match="expected"):
+        load_cases(write_evals(tmp_path, [case(checks=[spec])]))
+
+
+def test_main_reads_whether_the_run_wrote_questions(tmp_path: Path) -> None:
+    evals = write_evals(tmp_path, [case(checks=[{"kind": "asked", "expected": True}])])
+    run_dir = make_run(tmp_path, "The slope was 4.90 V.")
+    assert main([str(run_dir), "--evals", str(evals)]) == 0
+    assert read_grading(run_dir)["summary"]["passed"] == 0  # type: ignore[index]
+    (run_dir / "outputs" / "questions.md").write_text("Which?", encoding="utf-8")
+    assert main([str(run_dir), "--evals", str(evals)]) == 0
+    assert read_grading(run_dir)["summary"]["passed"] == 1  # type: ignore[index]
 
 
 def test_expectation_text_is_marked_as_automatic() -> None:
@@ -318,7 +369,7 @@ def test_main_refuses_a_run_without_metadata(tmp_path: Path) -> None:
 
 def test_shipped_eval_set_loads_with_judgement_and_automatic_checks() -> None:
     cases = load_cases(DEFAULT_EVALS)
-    assert len(cases) == 26
+    assert len(cases) == 33
     for loaded in cases.values():
         assert loaded.expectations
         assert loaded.checks
@@ -407,3 +458,12 @@ def test_main_refuses_a_grading_file_that_is_not_an_object(
     (run_dir / "grading.json").write_text("[]", encoding="utf-8")
     assert main([str(run_dir), "--evals", str(evals)]) == 2
     assert "to hold a JSON object" in capsys.readouterr().err
+
+
+def test_found_count_takes_the_largest_count_and_skips_other_entries() -> None:
+    entries: list[object] = ["stray", {"text": "The review is organised by idea"}]
+    for deliverable in ("arXiv:1606.02318", "1606.02318 1909.02487"):
+        result = score(MinFound(1, PAPERS), deliverable, INPUTS)
+        entries.append({"text": result.text, "evidence": result.evidence})
+    assert found_count(entries) == 2
+    assert found_count(entries[:2]) is None
