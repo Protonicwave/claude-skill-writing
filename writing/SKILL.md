@@ -32,7 +32,7 @@ Read everything the tier names in one turn.
 - **Full**, other text drawing on published work: the Standard files, `review.md`, `sources.md` with `scripts/save_page.py` and `scripts/find_record.py`, `sources-search.md` with `scripts/gap_search.py`.
 - **Standard**, anything else: the register, `clarity.md`, `tells.md`, `review.md` for a rubric, an explainer or over 400 words.
 
-Never open a script's source. After spawning a subagent, end the turn; never poll or sleep. Revise with edits, not rewrites.
+Never open scripts' source or `style_ranges.json`. After spawning a subagent, end the turn; never poll or sleep. Revise with edits, not rewrites.
 
 ## Decisions
 
@@ -61,7 +61,7 @@ Decide every choice about the text and log it, including how each finding or com
    python -I "<this skill's directory>/scripts/check.py" <draft> --format plain|markdown|latex --max-words <any limit set> --inputs <request saved to a file, notes and data>
    ```
 
-   Fix every error and judge each warning as `tells.md` says. Stop after three runs and list what is left in the notes.
+   Fix every error and judge each warning as `tells.md` says. Stop after three runs; list what is left in the notes.
 4. If the tier read `review.md`, run its passes, settle each finding as it says, then rerun step 3's command.
 5. Before delivering, check each test, and that nothing the notes lack was added and no caveat dropped.
 6. Deliver in the requested format, followed only by open markers, log locations, what other files send to the notes, and the judgement log.
