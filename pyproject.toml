@@ -6,6 +6,10 @@ requires-python = ">=3.12"
 dependencies = []
 
 [dependency-groups]
+detect = [
+    "torch>=2.15.0",
+    "transformers>=5.27.0",
+]
 dev = [
     "coverage>=7.15.4",
     "mypy>=2.4.1",
@@ -34,6 +38,11 @@ files = ["writing/scripts", "evals", "install.py", "tests"]
 # Eval runs save their own helper scripts among their outputs.
 exclude = ["^evals/workspace/"]
 mypy_path = ["writing/scripts", "evals", "."]
+
+[[tool.mypy.overrides]]
+# The detect group is optional, so type-checking must pass without it.
+module = ["torch", "transformers"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
