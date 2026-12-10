@@ -116,7 +116,7 @@ PASSAGE FOUND says the page contains the words. It does not say the page is righ
 Once the sources pass, check the draft against them, chained after the checker so one command runs both:
 
 ```
-python -I "<this skill's directory>/scripts/check.py" draft.tex --format latex --max-words <limit> --inputs <request and notes files>; python -I "<this skill's directory>/scripts/verify.py" sources.jsonl --draft draft.tex > references-log.md
+python -I "<this skill's directory>/scripts/check.py" draft.tex --format latex --register <register> --max-words <limit> --inputs <request and notes files>; python -I "<this skill's directory>/scripts/verify.py" sources.jsonl --draft draft.tex > references-log.md
 ```
 
 `;` runs the audit even when the checker finds errors, so the exit status is the verifier's alone: read the checker's output for its errors.

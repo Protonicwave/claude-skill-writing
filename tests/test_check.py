@@ -1,12 +1,15 @@
+import json
 import time
 from pathlib import Path
 
+import check
 import pytest
 from check import (
     STYLE_MIN_WORDS,
     Format,
     Issue,
     Severity,
+    StyleFloor,
     find_issues,
     main,
     outline,
@@ -14,6 +17,8 @@ from check import (
     prose_lines,
     split_sentences,
     style,
+    style_floor,
+    style_issues,
     text_style,
     unsourced_number_issues,
     word_limit_issue,
@@ -703,3 +708,114 @@ def test_text_style_leaves_out_headings_and_the_reference_list() -> None:
     assert found is not None
     assert found.words == 3
     assert STYLE_MIN_WORDS == 150
+
+
+def ranges_file(tmp_path: Path, function_words: float, spread: float) -> Path:
+    path = tmp_path / "style_ranges.json"
+    figures = {"function_words": [function_words, 50, 60], "spread": [spread, 1, 1]}
+    silent = {"message": "no human baseline: no emails"}
+    path.write_text(
+        json.dumps({"registers": {"report": figures}, "silent": silent}), "utf-8"
+    )
+    return path
+
+
+def test_style_floor_reads_the_register_or_says_why_it_is_silent(
+    tmp_path: Path,
+) -> None:
+    path = ranges_file(tmp_path, 43.0, 0.43)
+    assert style_floor("report", path) == StyleFloor(43.0, 0.43)
+    assert style_floor("message", path) == "no human baseline: no emails"
+    assert style_floor("post", path) == "no human range"
+    assert "cannot read missing.json" in str(
+        style_floor("report", tmp_path / "missing.json")
+    )
+    path.write_text('{"registers": {"report": {"spread": []}}}', "utf-8")
+    assert "cannot read style_ranges.json" in str(style_floor("report", path))
+
+
+def test_shipped_ranges_cover_the_measured_registers() -> None:
+    for register in ("report", "labbook", "essay", "explainer"):
+        assert isinstance(style_floor(register), StyleFloor)
+    for register in ("message", "application", "post", "decision", "research"):
+        assert isinstance(style_floor(register), str)
+
+
+DENSE = (
+    "Parameter sensitivity analysis revealed substantial calibration drift. "
+    "Detector efficiency estimates showed systematic underestimation. "
+)
+
+
+def test_style_issues_warn_below_the_floor_on_the_first_prose_line() -> None:
+    text = "# Results\n\n" + DENSE * 20
+    issues = style_issues(text, Format.MARKDOWN, StyleFloor(43.0, 0.4))
+    assert isinstance(issues, list)
+    assert [(i.line, i.rule, i.severity) for i in issues] == [
+        (3, "function-words", Severity.WARNING)
+    ]
+    assert "never pad" in issues[0].message
+    assert style_issues(text, Format.MARKDOWN, StyleFloor(0.0, 0.4)) == []
+    short = style_issues("The gain rose.", Format.PLAIN, StyleFloor(43.0, 0.4))
+    assert short == "under 150 words of running prose, so style is not scored"
+
+
+@pytest.mark.parametrize(
+    "character",
+    ["\u200b", "\u200c", "\u200d", "\u2060", "\u202f", "\u00ad", "\ufeff"],
+)
+def test_invisible_characters_are_errors(character: str) -> None:
+    issues = find_issues(f"The gain rose.\nIt{character} fell.", Format.PLAIN)
+    assert [(i.line, i.rule, i.severity) for i in issues] == [
+        (2, "invisible", Severity.ERROR)
+    ]
+
+
+def test_a_byte_order_mark_opening_the_file_is_spared() -> None:
+    assert find_issues("﻿The gain rose.", Format.PLAIN) == []
+
+
+UNEVEN = " ".join(
+    ["The gain rose with the field as expected."] * 9
+    + [
+        "It fell back sharply once the field was removed, which is what the"
+        " simple model of the coil predicts here."
+    ]
+    * 7
+)
+
+
+def test_find_issues_raise_the_document_rhythm_floor_on_request() -> None:
+    assert "document-rhythm" not in rules(UNEVEN)
+    issues = find_issues(UNEVEN, Format.PLAIN, min_spread=0.5)
+    rhythm = [i for i in issues if i.rule == "document-rhythm"]
+    assert rhythm
+    assert "below 0.50" in rhythm[0].message
+
+
+def test_main_measures_style_for_a_register(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(check, "RANGES_FILE", ranges_file(tmp_path, 99.0, 0.5))
+    draft = tmp_path / "draft.txt"
+    draft.write_text(UNEVEN, encoding="utf-8")
+    assert main([str(draft), "--register", "report"]) == 0
+    out = capsys.readouterr().out
+    assert "warning [function-words]" in out
+    assert "warning [document-rhythm]" in out
+    assert main([str(draft), "--register", "message"]) == 0
+    assert "note [style] message is not measured: no human baseline" in (
+        capsys.readouterr().out
+    )
+    draft.write_text("The gain rose.", encoding="utf-8")
+    assert main([str(draft), "--register", "report"]) == 0
+    assert "note [style] under 150 words" in capsys.readouterr().out
+
+
+def test_main_refuses_a_register_with_outline(tmp_path: Path) -> None:
+    draft = tmp_path / "draft.txt"
+    draft.write_text("The gain rose.", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        main([str(draft), "--outline", "--register", "report"])

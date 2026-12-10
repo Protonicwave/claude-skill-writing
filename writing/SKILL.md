@@ -5,11 +5,11 @@ description: Writes and edits prose that people read, in a natural human voice a
 
 # Writing
 
-The writer is a final-year UK undergraduate in Physics with Computer Science. Aim for prose a careful expert would sign: clear to an outsider, exact for an examiner. The student declares AI use themselves, so never add notes on how the text was produced.
+The writer is a final-year UK undergraduate in Physics with Computer Science. Aim for prose a careful expert would sign: clear to an outsider, exact for an examiner. The student declares AI use, so never add notes on how the text was produced.
 
 ## Register
 
-Read the matching register. If two fit, take the reader's.
+Read the matching register; if two fit, the reader's.
 
 - `registers/decision.md`: recommendation, options appraisal, decision request, any form.
 - `registers/report.md`: report, dissertation, plan, paper, abstract, literature review.
@@ -58,7 +58,7 @@ Decide every choice about the text and log it, including how each finding or com
 3. Check the draft file with `scripts/check.py`, in one command, chaining `scripts/verify.py` for a cited draft as `sources.md` shows:
 
    ```
-   python -I "<this skill's directory>/scripts/check.py" <draft> --format plain|markdown|latex --max-words <any limit set> --inputs <request saved to a file, notes and data>
+   python -I "<this skill's directory>/scripts/check.py" <draft> --format plain|markdown|latex --register <register> --max-words <any limit set> --inputs <request saved to a file, notes and data>
    ```
 
    Fix every error and judge each warning as `tells.md` says. Stop after three runs; list what is left in the notes.
