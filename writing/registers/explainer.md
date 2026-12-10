@@ -8,6 +8,8 @@ Read with this file: `clarity.md` for glossing terms and the rule on analogies; 
 
 An educated reader who is not a specialist finishes knowing what was done, why it was hard, what was found and why it matters, and has learnt the field's real words on the way. Durham's guidance for a 200-word general audience summary puts the trap plainly: it is not "restating your work with the technical terms removed". It is a narrative account of what the work does and why it is important.
 
+The reader: someone with school science, who knows atoms, energy, light, electricity and graphs, and nothing past that. Keep each technical term the work depends on, gloss it in plain words in the same sentence, then use it exactly; leave out terms the account can do without.
+
 ## Rules
 
 - **Tell it as a story of a question.** The question in ordinary terms; why it is hard; what was done; what was found; what it means and what is still unknown. That order works from 200 words to 2,000.

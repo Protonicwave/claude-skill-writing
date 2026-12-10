@@ -8,6 +8,8 @@ Read with this file: `sources.md`, since every piece of evidence is verified; `e
 
 An argument a reader can follow and disagree with. This register has the most room for narrative and for the writer's own voice, but every claim still needs its evidence.
 
+The reader: the module's marker, who knows the module's material and not what lies outside it. Gloss each term from outside the module once, at first use.
+
 ## Rules
 
 - **Answer the question early.** The position goes in the first paragraph, in one or two sentences a reader could quote back. Restate the set question only if its terms need defining.

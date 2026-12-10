@@ -8,6 +8,8 @@ Read with this file: `registers/message.md` for an email or message; `registers/
 
 A reader who has not seen the notes can say yes or no after one reading, knowing what they agree to and what it costs. The writer has done the weighing; the reader checks it.
 
+The reader: the person deciding, who knows the project but not the notes. Gloss a term from the notes they have not seen; leave the project's own terms unglossed.
+
 ## Rules
 
 - **The recommendation comes first.** The first two sentences give the choice and the reason that decides it, so a reader who stops there knows what to approve. Background follows only as far as the reader needs to agree. The exception is a reader who asked for the options without a view: set them out and name the criterion that would choose.

@@ -14,6 +14,8 @@ Narrative belongs in the introduction and the discussion, where the report tells
 
 If a rubric, handbook or template is in the working folder, it overrides this file. Check word or page limits before drafting and write to them.
 
+The reader, unless the request names another: a first-year physics student. They know school and first-year physics and mathematics, and none of this project's methods, instruments or field-specific terms. Gloss each term past that level once, at first use, in the same sentence, then use it exactly; leave unglossed what a first-year knows (energy, uncertainty, a least-squares fit).
+
 ## Voice
 
 - Use "we", or the passive for procedure, unless the department says otherwise. Use "I" only where the department allows it for a single author, and then only for the writer's own judgements.

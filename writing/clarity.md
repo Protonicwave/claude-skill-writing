@@ -1,6 +1,6 @@
 # Clarity without losing precision
 
-The reader is intelligent and outside the field: a first-year physics student for the body of a report, an educated non-specialist for a lay summary. Precision wins over simplicity. Removing a technical term is not explaining it.
+The reader is intelligent and outside the field. Each register file names its reader and what they already know: gloss what that reader does not know and leave unglossed what they do. Precision wins over simplicity. Removing a technical term is not explaining it: keep the term, gloss it, then use it exactly.
 
 Sources: Gopen and Swan, "The Science of Scientific Writing" (American Scientist, 1990); Knuth, Larrabee and Roberts, "Mathematical Writing" (Stanford, 1987); Mermin, "Writing Physics" (Cornell, 1999); Durham University Physics report guidance; IOP Publishing language guidance.
 
@@ -54,6 +54,7 @@ The rule for this skill:
 - Hedges carry information or go.
 - A likelihood is a number where the data give one. Otherwise its word comes from the UK intelligence community's probability yardstick (Professional Head of Intelligence Assessment, "Explaining Uncertainty in UK Intelligence Assessment", GOV.UK, 2025), used only within its range: remote chance, up to about 5%; highly unlikely, 10 to 20%; unlikely, 25 to 35%; realistic possibility, 40% to just under 50%; likely or probable, 55 to 75%; highly likely, 80 to 90%; almost certain, 95% and above. Without a shared scale readers scatter: most put a "real possibility" anywhere from about 20% to 80% (Mauboussin and Mauboussin, Harvard Business Review, 2018).
 - Plain verbs over stiff ones: used, not utilised; tried, not attempted; wrote, not authored.
+- Relations in words, not noun stacks: "how the threshold depends on pump power", not "the pump-power threshold dependence". The verb and the small words (of, on, by, which) carry the meaning a stack hides.
 
 ## Conflicts between the sources, resolved
 
@@ -63,4 +64,4 @@ The rule for this skill:
 | "I" or "we"? | Follow the department's rule for assessed work. Otherwise "we" means author and reader together, and "I" is for the author's own judgement in single-author work. |
 | Jargon? | Keep the term, define it once (above). |
 | Repetition? | Vary sentence structure; never vary the name of a concept. |
-| Sentence length? | Short by default, with length driven by content. |
+| Sentence length? | Driven by content: short for a result, longer for one chain of reasoning, never a run at one length. |

@@ -8,6 +8,8 @@ No other file is needed, unless an entry cites published work (`sources.md`).
 
 A record a supervisor or examiner can audit: what was done, when, why, what came out and what happens next. It is evidence of process, so it must be accurate to what happened, including the false starts. Polish is not the point; legibility and honesty are.
 
+The reader: the supervisor or examiner, who knows the project and its terms. Gloss only a term the entry introduces for the first time.
+
 ## Rules
 
 - **Dates come from the record.** Use the dates in the student's notes, commit history, file timestamps or meeting records. Never invent or round a date. If one is missing, write `[DATA NEEDED: date of ...]`.

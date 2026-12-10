@@ -8,6 +8,8 @@ No other file is needed, unless the request names a tone (`voice.md`).
 
 A message a busy person reads once and acts on. It sounds like the student on a good day: direct, polite, specific, and short.
 
+The reader: the named recipient. Gloss only a term they are unlikely to know; a supervisor needs no gloss for their own field.
+
 ## Rules
 
 - **The first line carries the point**: the request, the decision needed or the news. Context comes after, and only as much as the reader needs to act.

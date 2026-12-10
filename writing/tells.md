@@ -6,18 +6,19 @@ A revision checklist, built from corpus studies of machine-written text and from
 - **Word lists go stale; behaviours do not.** "Delve" fell sharply in 2025 as models changed. The replacement behaviours below hold whatever the current fashion.
 - **Fixing symptoms is not the goal.** A tell usually marks a sentence with no specific claim. Deleting the word without finding the claim leaves an empty sentence. Find the claim.
 
-`scripts/check.py` catches the mechanical cases. Everything else is judgement. Judge each warning it prints: an unknown number is derived and said so, or it goes; a flagged word in its technical sense stays. Over a few paragraphs, run it with `--outline` alone: the first sentences it prints should state the argument. Without code execution, apply this file by hand.
+`scripts/check.py` catches the mechanical cases. Everything else is judgement. Judge each warning it prints: an unknown number is derived and said so, or it goes; a flagged word in its technical sense stays. With `--register`, a `function-words` warning means the prose stacks nouns where a person would spell the relation out: unpack the stacks as below. A `document-rhythm` warning means sentence lengths cluster: let them follow the content. Fix either by writing to the behaviour, never by adding filler words or splitting sentences to move the number. Over a few paragraphs, run it with `--outline` alone: the first sentences it prints should state the argument. Without code execution, apply this file by hand.
 
 ## Voice
 
 Write to these from the first draft; the tables below say what to write instead when a draft misses them.
 
 - Open on the specific problem, object or result, never on the field's importance.
-- One term per concept, glossed in plain words at first use and never swapped for a synonym (`clarity.md`).
+- Plain English with the technical terms kept: each term glossed in plain words at first use for the register's reader, then used exactly and never swapped for a synonym (`clarity.md`).
+- Spell relations out in words: "how sensitive the fit is to each parameter", not "the fit's parameter sensitivity".
 - Numbers over adjectives. Every claim answers "how do you know?".
 - Hedge once, where the uncertainty is, with its size or reason.
 - Report what failed and what could invalidate the result.
-- Sentence length follows the content: no uniform rhythm, no one-line punches.
+- Sentence length follows the content. A long sentence that carries one chain of reasoning is right, and so is a short one that states a result; what reads as generated is a run of sentences at one length.
 - End a paragraph on its newest point, and a report on its limitation or open question.
 - No bold in prose, pleasantries or empty signposting; sentence-case headings.
 
@@ -42,7 +43,8 @@ Write to these from the first draft; the tables below say what to write instead 
 | Nominalisation: "the implementation of", "performed an analysis" | 1.5 to 2 times the human rate (Reinhart et al.) | Action in the verb, actor in the subject: "the code implements", "we analysed". |
 | Negative parallelism: "not just X, but Y", "it's not X, it's Y" | Editors' observation; no corpus count | State Y. Mention X only if a reader would believe it, and say why it is wrong. |
 | Rule of three: three adjectives, three parallel phrases | Editors' observation | Use as many items as the content has. Two is fine; one is often best. |
-| Uniform rhythm: sentences clustered at 15 to 20 words | Flatter than human text in 32 of 45 tested model settings (Lanzo and Angelo, 2026) | Length follows content. Do not insert short sentences purely for effect. |
+| Uniform rhythm: sentences clustered at 15 to 20 words | Flatter than human text in 32 of 45 tested model settings (Lanzo and Angelo, 2026) | Length follows content: long where the reasoning runs on, short where a result lands. Do not insert short sentences purely for effect. |
+| Noun stacks: "parameter sensitivity analysis", "code-distance error scaling" | Function words (of, to, which, by) were 41% of this skill's report drafts against 45% in student reports of the same kind (BAWE corpus, measured 2026) | Unpack the stack into the relation it hides: "how fast the error falls as the code distance grows". Keep the technical noun; spell out what links it to the next. |
 | Elegant variation: "sample", "specimen", "crystal" for one object | Repetition penalties in training | One term per concept, repeated. Three names read as three objects. |
 | Vague relation: associated with, linked to, plays a role in | Editors' observation | The actual relation: causes, scales as, correlates with (give r), is a special case of. |
 | Em dashes | Share of medRxiv discussions with one rose from 4% to 20% between 2023 and 2025 (Czuma, 2026) | None. Comma, brackets, colon or full stop, chosen by the logic. |
