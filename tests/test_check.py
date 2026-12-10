@@ -3,13 +3,18 @@ from pathlib import Path
 
 import pytest
 from check import (
+    STYLE_MIN_WORDS,
     Format,
     Issue,
     Severity,
     find_issues,
     main,
     outline,
+    paragraphs,
+    prose_lines,
     split_sentences,
+    style,
+    text_style,
     unsourced_number_issues,
     word_limit_issue,
 )
@@ -661,3 +666,40 @@ def test_cli_refuses_standard_input_as_an_input(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as stopped:
         main([str(tmp_path / "draft.md"), "--inputs", "-"])
     assert stopped.value.code == 2
+
+
+STYLE_SENTENCE = "It is the one that was there, and the gain rose with the field."
+
+
+def test_style_counts_function_words_in_running_prose_only() -> None:
+    body = paragraphs(
+        prose_lines(
+            f"{STYLE_SENTENCE} [DATA NEEDED: gain units]\n\n- Lattice quantum field\n",
+            Format.MARKDOWN,
+        )
+    )
+    found = style(body, min_words=0)
+    assert found is not None
+    assert found.words == 14
+    assert found.sentences == 1
+    assert found.function_words == pytest.approx(100 * 11 / 14)
+    assert found.spread == 0.0
+
+
+def test_style_reads_curly_apostrophes_and_skips_short_drafts() -> None:
+    curly = text_style("It\u2019s there.", Format.PLAIN, min_words=0)
+    assert curly is not None
+    assert curly.function_words == 100.0
+    assert text_style(STYLE_SENTENCE, Format.PLAIN) is None
+    assert text_style("", Format.PLAIN, min_words=0) is None
+
+
+def test_text_style_leaves_out_headings_and_the_reference_list() -> None:
+    text = (
+        "# Results\n\nThe gain rose.\n\n**References:**\n\n"
+        "[1] C. Kittel, Introduction to Solid State Physics.\n"
+    )
+    found = text_style(text, Format.MARKDOWN, min_words=0)
+    assert found is not None
+    assert found.words == 3
+    assert STYLE_MIN_WORDS == 150

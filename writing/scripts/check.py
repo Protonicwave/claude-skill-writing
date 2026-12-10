@@ -317,6 +317,38 @@ ROMAN_NUMERAL = re.compile(r"X{0,3}(?:IX|IV|V?I{0,3})")
 GAP_MARKER_SPAN = re.compile(GAP_MARKER, re.IGNORECASE)
 PROTECTED_DOT = "\x00"
 
+# Below this many words a rate per word means little, so style is not scored.
+STYLE_MIN_WORDS = 150
+REFERENCE_LIST = re.compile(
+    r"references|bibliography|sources|works cited|reference list", re.IGNORECASE
+)
+# Closed-class words that carry the relations between content words. The list
+# is fixed, so a score never depends on a tagger's version. Discourse adverbs
+# such as however, therefore and thus are left out: generated text overuses
+# them, and a meter that counted them would reward the habit.
+FUNCTION_WORDS = frozenset(
+    """
+    a an the this that these those each every either neither some any no all both
+    few many much more most less least several such what which whose another other
+    i me my mine myself we us our ours ourselves you your yours yourself yourselves
+    he him his himself she her hers herself it its itself they them their theirs
+    themselves one who whom someone something anyone anything nobody nothing
+    everyone everything
+    about above across after against along amid among around as at before behind
+    below beneath beside between beyond by despite down during except for from in
+    inside into like near of off on onto out outside over past per since than
+    through throughout till to toward towards under underneath unlike until up upon
+    via with within without
+    and but or nor so yet because although though while whereas if unless whether
+    once whereby
+    be is am are was were been being have has had having do does did doing will
+    would shall should can could may might must ought
+    not there here then when where why how
+    it's that's there's don't doesn't didn't isn't aren't wasn't weren't can't
+    couldn't won't wouldn't shouldn't i'm we're they're you're
+    """.split()  # noqa: SIM905 - one word per line would run to 180 lines
+)
+
 
 def split_sentences(text: str) -> list[str]:
     protected = ABBREVIATION.sub(
@@ -487,6 +519,53 @@ def _document_rhythm_issue(body: list[Paragraph]) -> Issue | None:
         f"(mean {mean:.0f} words, spread {spread:.2f}; admired prose sits above 0.46)"
     )
     return Issue(body[0].lines[0].number, "document-rhythm", WARN, message)
+
+
+@dataclass(frozen=True, slots=True)
+class Style:
+    words: int
+    sentences: int
+    function_words: float  # per cent of words
+    spread: float  # standard deviation of sentence length over its mean
+
+
+def style(body: list[Paragraph], min_words: int = STYLE_MIN_WORDS) -> Style | None:
+    """The function-word share and sentence-length spread of a draft's running
+    prose, or None below `min_words` words, where a rate means little. List
+    items are often fragments and gap markers are notes to the student, so
+    both are left out."""
+    texts = [
+        GAP_MARKER_SPAN.sub(" ", paragraph.text)
+        for paragraph in body
+        if paragraph.lines[0].kind == "text"
+    ]
+    words = [word.lower() for text in texts for word in WORD.findall(text)]
+    if not words or len(words) < min_words:
+        return None
+    sentences = [sentence for text in texts for sentence in split_sentences(text)]
+    function_words = sum(
+        word.replace("\u2019", "'") in FUNCTION_WORDS for word in words
+    )
+    return Style(
+        words=len(words),
+        sentences=len(sentences),
+        function_words=100 * function_words / len(words),
+        spread=_spread(sentences)[1],
+    )
+
+
+def text_style(
+    text: str, fmt: Format, min_words: int = STYLE_MIN_WORDS
+) -> Style | None:
+    """`style` of a whole draft, headings left out and the prose ending where a
+    reference list begins."""
+    body = []
+    for paragraph in paragraphs(prose_lines(text, fmt)):
+        if REFERENCE_LIST.fullmatch(paragraph.text.strip("*_: ")):
+            break
+        if not paragraph.is_heading:
+            body.append(paragraph)
+    return style(body, min_words)
 
 
 def _abbreviations(body: list[Paragraph]) -> Iterator[tuple[str, int, bool]]:
