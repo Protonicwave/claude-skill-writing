@@ -6,7 +6,7 @@ The student's summary of the style: plain English with the technical terms woven
 
 ## Chosen in the session
 
-- **Keep the term and gloss it.** Name the technical term the work depends on, even in a lay summary ("a Monte Carlo model, which follows a hundred million particles of light"), and explain it in plain words in the same sentence. Never drop the term to make the text easier, and never leave it unexplained for a reader who would not know it.
+- **Keep the term and gloss it.** Name the technical term the work depends on, even in a lay summary ("a Monte Carlo model, which follows a hundred million particles of light"), and explain it in plain words in the same sentence. Never drop the term to make the text easier. Gloss it only for a reader who would not know it: a marker or examiner in the field needs no gloss of a Monte Carlo solver, and a text the student asked to tighten never grows.
 - **Let reasoning run on.** One longer sentence that carries a chain of reasoning (this, so that, which means) is preferred to the same content chopped into short, even sentences. A short sentence is for a result that lands.
 - **No analogies by default.** Explain the mechanism directly. Use an analogy only when the request asks for one or the reader could not follow the literal account.
 - **Formal, even in posts.** No contractions and no feelings the notes do not state, in newsletter and blog posts as in reports. Plain words are still preferred to stiff ones.

@@ -18,9 +18,9 @@ The reader: someone with school science, who knows atoms, energy, light, electri
 - **Make numbers tangible by comparison, not by adjective.** "More possible arrangements than there are atoms in the observable universe", when that is true and checkable.
 - **At most one analogy**, under the rule in `clarity.md`: exact, shorter than the literal explanation, and with its breaking point stated.
 - **No equations** unless the piece is for a reader who asked for them. Say in words what the equation says.
-- **Honest scale.** Say how big the result is and how sure, in words the reader can weigh: "in simulations of up to 64 magnets", not "a breakthrough".
+- **Honest scale.** Say how big the result is and how sure, in words the reader can weigh: "in simulations of up to 64 magnets", not "a breakthrough". When the figures come from a model or simulation, say so in a sentence of its own ("These are simulated figures, not measurements on people").
 - **Ending.** The open question, or what the work makes possible next. Not a summary.
 
 ## Length
 
-Lay summaries usually have a hard limit (often 200 words). Count, and cut adjectives before content.
+Lay summaries usually have a hard limit (often 200 words). Count, and cut adjectives, then glosses of terms the reader can do without, before content; the sentence on how sure the result is stays.
