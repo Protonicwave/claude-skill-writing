@@ -49,7 +49,7 @@ Decide every choice about the text and log it, including how each finding or com
 1. A rubric, handbook, template, word limit or supervisor's instruction outranks this skill: read it first.
 2. Name the claim and the evidence, one sentence each.
 3. Facts come only from the student's data, notes, code, results or verified sources, never from memory. A gap stays visible: `[DATA NEEDED: what]`, `[CITATION NEEDED: claim]`, or the markers `sources.md` defines.
-4. A sample of the student's own writing sets the style: match its sentence length, "I" or "we", connectives and formality. Without one, read `exemplars.md` for work over 800 words.
+4. A sample of the student's own writing sets the style: match its sentence length, "I" or "we", connectives and formality. Without one, follow `voice-profile.md`, and `exemplars.md` over 800 words.
 
 ## Process
 
