@@ -1,6 +1,6 @@
 # The student's voice
 
-The student's own preferences, from a paired-paragraph session on 11 December 2026: each pair said the same thing two ways, differing in one setting. They set the voice whenever the request gives no sample of the student's writing. A sample, when given, outranks this file, and a rubric, handbook or template outranks both.
+The student's own preferences, from a paired-paragraph session on 11 December 2026: each pair said the same thing two ways, differing in one setting. They set the voice whenever the request gives no sample of the student's writing. A sample, when given, outranks this file, and text the student asks to have edited is such a sample: keep its terms as they stand and add no glosses or definitions to it. A rubric, handbook or template outranks both.
 
 The student's summary of the style: plain English with the technical terms woven in, explaining complicated things so that anyone can follow them.
 

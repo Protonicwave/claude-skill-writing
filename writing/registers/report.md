@@ -40,7 +40,7 @@ The reader, unless the request names another: a first-year physics student. They
 
 - Compare the effect with the spread within each condition and the number of runs behind it. A difference smaller than about twice the combined uncertainty of the two means is not evidence of one.
 - List what else changed between the conditions compared: calibration, sample batch, operator, software version, date. Weigh each by its size against the effect. A change made at the same time as the change of condition cannot be separated from it in these data: say so, give its size, and say when its direction is unknown.
-- Conclude only what survives the alternatives. With few runs or an unresolved confound, the data are "consistent with" the explanation, never "show" it, and any word of likelihood follows the yardstick in `clarity.md`.
+- Conclude only what survives the alternatives. With few runs or an unresolved confound, the data are "consistent with" the explanation, never "show" it; say how many runs each group had, and any word of likelihood follows the yardstick in `clarity.md`.
 - Report how large an effect is and whether that size matters for the question, not only whether it is significant: "a p-value, or statistical significance, does not measure the size of an effect or the importance of a result" (American Statistical Association statement on p-values, 2016, principle 5).
 - End on the measurement that would separate the explanations, such as alternating the two conditions under one calibration.
 
