@@ -297,6 +297,11 @@ class Draft:
     style: Style | None
 
 
+def draft_format(text: str) -> Format:
+    """Some deliverables are LaTeX saved under a .md name: read those as LaTeX."""
+    return Format.LATEX if LATEX_COMMAND.search(text) else Format.MARKDOWN
+
+
 def drafts(
     dirs: Iterable[Path], model: str, arm: str, min_words: int = STYLE_MIN_WORDS
 ) -> list[Draft]:
@@ -306,8 +311,7 @@ def drafts(
         for path in sorted(root.glob(f"{model}/*/*/outputs/deliverable.md")):
             if run.fullmatch(path.parent.parent.name):
                 text = path.read_text(encoding="utf-8")
-                fmt = Format.LATEX if LATEX_COMMAND.search(text) else Format.MARKDOWN
-                score = text_style(text, fmt, min_words)
+                score = text_style(text, draft_format(text), min_words)
                 found.append(Draft(path.parent.parent.parent.name, path, score))
     return found
 

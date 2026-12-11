@@ -57,9 +57,14 @@ def test_threshold_leaves_the_target_share_of_human_scores_above_it() -> None:
     assert threshold([3.0]) == 3.0
 
 
-def test_running_prose_leaves_out_headings_and_list_items() -> None:
-    text = "# Method\n\nThe gain rose.\n\n- an item\n\nIt fell."
-    assert running_prose(text, Format.MARKDOWN) == "The gain rose.\n\nIt fell."
+def test_running_prose_reads_a_draft_as_the_style_meter_does() -> None:
+    text = (
+        f"# Method\n\n{SENTENCE * 15}\n\n- an item\n\nIt fell [DATA NEEDED: why].\n\n"
+        "## 5 References\n\nC. Kittel, Solid State Physics."
+    )
+    prose = running_prose(text, Format.MARKDOWN)
+    assert prose == f"{SENTENCE * 15}".strip() + "\n\nIt fell  ."
+    assert running_prose("# Method\n\nThe gain rose.", Format.MARKDOWN) is None
 
 
 def test_human_sets_alternate_report_texts_from_the_physical_sciences(
@@ -94,7 +99,9 @@ def test_report_flags_drafts_above_the_human_threshold(tmp_path: Path) -> None:
         draft(tmp_path, "novelty-claim", "Too short."),
     ]
     lines = report(fake_scorer, calibration, held_out, found)
-    assert lines[0] == "human calibration: 20 texts, median 0.00, threshold 0.00"
+    assert lines[0] == (
+        "human calibration: 20 texts, median 0.00, threshold 0.00, flagged 5%"
+    )
     assert lines[1] == "human held-out: 10 texts, median 0.00, false-positive rate 10%"
     assert lines[2] == "drafts: 2, median 2.00, flagged 50%"
     assert lines[3] == "  data-gap: 2 drafts, median 2.00, flagged 50%"

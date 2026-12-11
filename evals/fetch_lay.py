@@ -23,6 +23,10 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+# check.py ships with the skill and cannot import from evals, so evals reach it.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "writing" / "scripts"))
+from check import Format, text_style
+
 Fetch = Callable[[str], bytes]
 
 ELIFE_LIST = (
@@ -40,7 +44,6 @@ PLOS_ARTICLE = (
     "https://journals.plos.org/ploscompbiol/article/file?id={id}&type=manuscript"
 )
 FIRST_YEAR, LAST_YEAR = 2015, 2019
-MIN_WORDS = 150
 PAUSE_SECONDS = 0.2
 SUMMARY = re.compile(r'<abstract abstract-type="summary">(.*?)</abstract>', re.DOTALL)
 PARAGRAPH = re.compile(r"<p>(.*?)</p>", re.DOTALL)
@@ -52,7 +55,8 @@ def plain(markup: str) -> str:
 
 
 def long_enough(text: str) -> bool:
-    return len(text.split()) >= MIN_WORDS
+    """Long enough for the style meter, counted as it counts."""
+    return text_style(text, Format.PLAIN) is not None
 
 
 def elife(fetch: Fetch) -> Iterator[tuple[str, str]]:

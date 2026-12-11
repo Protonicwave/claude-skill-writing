@@ -17,9 +17,10 @@ the model's own next-token distribution. Machine text scores high.
 The script draws two sets of N texts (default 50) from BAWE's physical
 sciences methodology recounts and research reports by first-language English
 writers: alternate texts in file order go to calibration and to held-out. The
-threshold is the 95th percentile of the calibration scores, so 5% of
-calibration texts are flagged by construction; the held-out flagged share is
-the false-positive rate. It then scores each draft's running prose, as
+threshold is the calibration score at the 95th percentile, so at most 5% of
+calibration texts lie above it (4% of 50, since no text lies above its own
+score), and the report prints the share; the held-out flagged share is the
+false-positive rate. It then scores each draft's running prose, as
 check.py's style function reads it, and prints the median score and the
 share flagged per case. A score is evidence, not a target: the skill never
 runs this.
@@ -40,12 +41,13 @@ from typing import Any
 
 # check.py ships with the skill and cannot import from evals, so evals reach it.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "writing" / "scripts"))
-from check import STYLE_MIN_WORDS, Format, paragraphs, prose_lines
+from check import Format, prose_body, running_text, style
 from style import (
     REGISTER_GENRES,
     Draft,
     bawe_texts,
     body_paragraphs,
+    draft_format,
     drafts,
     genre_families,
 )
@@ -80,11 +82,13 @@ def flagged(scores: list[float], cut: float) -> float:
     return sum(score > cut for score in scores) / len(scores)
 
 
-def running_prose(text: str, fmt: Format) -> str:
-    """The draft's running prose, headings and list items left out."""
-    return "\n\n".join(
-        p.text for p in paragraphs(prose_lines(text, fmt)) if p.lines[0].kind == "text"
-    )
+def running_prose(text: str, fmt: Format) -> str | None:
+    """The draft's running prose as the style meter reads it, or None when it is
+    too short to score."""
+    body = prose_body(text, fmt)
+    if style(body) is None:
+        return None
+    return "\n\n".join(running_text(body))
 
 
 def human_sets(root: Path, per_set: int) -> tuple[list[str], list[str]]:
@@ -94,11 +98,9 @@ def human_sets(root: Path, per_set: int) -> tuple[list[str], list[str]]:
     for meta, body in bawe_texts(root):
         families = genre_families(meta.get("genre family", ""))
         if meta.get("disciplinary group") == "PS" and families and families <= genres:
-            prose = "\n\n".join(
-                p.text for p in body_paragraphs(body) if p.lines[0].kind == "text"
-            )
-            if len(prose.split()) >= STYLE_MIN_WORDS:
-                texts.append(prose)
+            prose = body_paragraphs(body)
+            if style(prose) is not None:
+                texts.append("\n\n".join(running_text(prose)))
     calibration, held_out = texts[0::2][:per_set], texts[1::2][:per_set]
     if len(held_out) < per_set:
         raise ValueError(f"only {len(held_out)} held-out texts, fewer than {per_set}")
@@ -116,7 +118,8 @@ def report(
     held_out_scores = [score(t) for t in held_out]
     lines = [
         f"human calibration: {len(calibration)} texts, median"
-        f" {statistics.median(calibration_scores):.2f}, threshold {cut:.2f}",
+        f" {statistics.median(calibration_scores):.2f}, threshold {cut:.2f},"
+        f" flagged {flagged(calibration_scores, cut):.0%}",
         f"human held-out: {len(held_out)} texts, median"
         f" {statistics.median(held_out_scores):.2f},"
         f" false-positive rate {flagged(held_out_scores, cut):.0%}",
@@ -124,8 +127,7 @@ def report(
     by_case: dict[str, list[float]] = {}
     for draft in found:
         text = draft.path.read_text(encoding="utf-8")
-        prose = running_prose(text, Format.MARKDOWN)
-        if len(prose.split()) >= STYLE_MIN_WORDS:
+        if (prose := running_prose(text, draft_format(text))) is not None:
             by_case.setdefault(draft.case, []).append(score(prose))
     every = [s for scores in by_case.values() for s in scores]
     if every:
