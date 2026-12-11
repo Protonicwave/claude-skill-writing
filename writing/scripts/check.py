@@ -346,8 +346,15 @@ REGISTERS = (
 )
 # Below this many words a rate per word means little, so style is not scored.
 STYLE_MIN_WORDS = 150
+# A heading or line that opens a reference list, numbered or not.
 REFERENCE_LIST = re.compile(
-    r"references|bibliography|sources|works cited|reference list", re.IGNORECASE
+    r"(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+)?"
+    r"(?:references|bibliography|sources|works cited|reference list)"
+    r"(?:\s+and\s+further\s+reading)?",
+    re.IGNORECASE,
+)
+LATEX_BIBLIOGRAPHY = re.compile(
+    r"\\(?:begin\{thebibliography\}|printbibliography\b|bibliography\{)"
 )
 # Closed-class words that carry the relations between content words. The list
 # is fixed, so a score never depends on a tagger's version. Discourse adverbs
@@ -561,14 +568,9 @@ class Style:
 
 def style(body: list[Paragraph], min_words: int = STYLE_MIN_WORDS) -> Style | None:
     """The function-word share and sentence-length spread of a draft's running
-    prose, or None below `min_words` words, where a rate means little. List
-    items are often fragments and gap markers are notes to the student, so
-    both are left out."""
-    texts = [
-        GAP_MARKER_SPAN.sub(" ", paragraph.text)
-        for paragraph in body
-        if paragraph.lines[0].kind == "text"
-    ]
+    prose (`running_text`), or None below `min_words` words, where a rate means
+    little."""
+    texts = running_text(body)
     words = [word.lower() for text in texts for word in WORD.findall(text)]
     if not words or len(words) < min_words:
         return None
@@ -584,18 +586,35 @@ def style(body: list[Paragraph], min_words: int = STYLE_MIN_WORDS) -> Style | No
     )
 
 
-def text_style(
-    text: str, fmt: Format, min_words: int = STYLE_MIN_WORDS
-) -> Style | None:
-    """`style` of a whole draft, headings left out and the prose ending where a
-    reference list begins."""
+def running_text(body: list[Paragraph]) -> list[str]:
+    """The prose paragraphs `style` measures: list items are often fragments
+    and gap markers are notes to the student, so both are left out."""
+    return [
+        GAP_MARKER_SPAN.sub(" ", paragraph.text)
+        for paragraph in body
+        if paragraph.lines[0].kind == "text"
+    ]
+
+
+def prose_body(text: str, fmt: Format) -> list[Paragraph]:
+    """A draft's paragraphs without headings, ending where a reference list
+    begins."""
+    if fmt is Format.LATEX and (end := LATEX_BIBLIOGRAPHY.search(text)):
+        text = text[: end.start()]
     body = []
     for paragraph in paragraphs(prose_lines(text, fmt)):
         if REFERENCE_LIST.fullmatch(paragraph.text.strip("*_: ")):
             break
         if not paragraph.is_heading:
             body.append(paragraph)
-    return style(body, min_words)
+    return body
+
+
+def text_style(
+    text: str, fmt: Format, min_words: int = STYLE_MIN_WORDS
+) -> Style | None:
+    """`style` of a whole draft's running prose."""
+    return style(prose_body(text, fmt), min_words)
 
 
 @dataclass(frozen=True, slots=True)
@@ -630,24 +649,35 @@ def style_floor(register: str, path: Path | None = None) -> StyleFloor | str:
 
 
 def style_issues(text: str, fmt: Format, floor: StyleFloor) -> list[Issue] | str:
-    """The function-word warning against `floor`, or why the draft is not scored."""
+    """The function-word and rhythm warnings against `floor`, measured on the
+    running prose as the human ranges were, or why the draft is not scored."""
     found = text_style(text, fmt)
     if found is None:
         return f"under {STYLE_MIN_WORDS} words of running prose, so style is not scored"
-    if found.function_words >= floor.function_words:
-        return []
     first = next(
         line.number
         for line in prose_lines(text, fmt)
         if line.text and line.kind == "text"
     )
-    message = (
-        f"function words are {found.function_words:.1f}% of the prose, below"
-        f" {floor.function_words:.1f}%, where three quarters of human texts of this"
-        " kind sit: spell relations out in words (how sensitive the fit is to each"
-        " parameter, not the fit's parameter sensitivity); never pad to move it"
-    )
-    return [Issue(first, "function-words", WARN, message)]
+    issues = []
+    if found.function_words < floor.function_words:
+        message = (
+            f"function words are {found.function_words:.1f}% of the prose, below"
+            f" {floor.function_words:.1f}%, where three quarters of human texts of"
+            " this kind sit: spell relations out in words (how sensitive the fit is"
+            " to each parameter, not the fit's parameter sensitivity); never pad to"
+            " move it"
+        )
+        issues.append(Issue(first, "function-words", WARN, message))
+    if found.spread < floor.spread:
+        message = (
+            f"sentence length spread is {found.spread:.2f} in the prose, below"
+            f" {floor.spread:.2f}, where three quarters of human texts of this kind"
+            " sit: let length follow the content; never split or join sentences"
+            " to move it"
+        )
+        issues.append(Issue(first, "document-rhythm", WARN, message))
+    return issues
 
 
 def _abbreviations(body: list[Paragraph]) -> Iterator[tuple[str, int, bool]]:
@@ -868,20 +898,24 @@ def _issues(
 ) -> tuple[list[Issue], str | None]:
     """The draft's issues, and a note when the style meter does not score it."""
     note = None
-    min_spread = DOCUMENT_RHYTHM_MIN_SPREAD
     issues: list[Issue] = []
     if args.register:
         floor = style_floor(args.register)
         if isinstance(floor, str):
             note = f"{args.register} is not measured: {floor}"
         else:
-            min_spread = max(min_spread, floor.spread)
             found = style_issues(text, fmt, floor)
             if isinstance(found, str):
                 note = found
             else:
                 issues += found
-    issues += find_issues(text, fmt, min_spread)
+    # The register's rhythm floor replaces the generic one when it was measured.
+    measured = {issue.rule for issue in issues}
+    issues += [
+        issue
+        for issue in find_issues(text, fmt)
+        if not (issue.rule == "document-rhythm" and "document-rhythm" in measured)
+    ]
     if args.max_words and (over := word_limit_issue(text, fmt, args.max_words)):
         issues.append(over)
     if inputs:

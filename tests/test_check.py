@@ -699,6 +699,33 @@ def test_style_reads_curly_apostrophes_and_skips_short_drafts() -> None:
     assert text_style("", Format.PLAIN, min_words=0) is None
 
 
+@pytest.mark.parametrize(
+    "heading",
+    ["## 5 References", "## 6. Bibliography", "## References and further reading"],
+)
+def test_text_style_stops_at_a_numbered_reference_heading(heading: str) -> None:
+    text = f"The gain rose.\n\n{heading}\n\nC. Kittel, Solid State Physics.\n"
+    found = text_style(text, Format.MARKDOWN, min_words=0)
+    assert found is not None
+    assert found.words == 3
+
+
+def test_text_style_keeps_prose_that_opens_with_sources() -> None:
+    found = text_style("Sources of error were small.", Format.MARKDOWN, min_words=0)
+    assert found is not None
+    assert found.words == 5
+
+
+def test_text_style_stops_at_a_latex_bibliography() -> None:
+    text = (
+        "The gain rose.\n\n\\begin{thebibliography}{9}\n"
+        "\\bibitem{k} C. Kittel, Solid State Physics.\n\\end{thebibliography}\n"
+    )
+    found = text_style(text, Format.LATEX, min_words=0)
+    assert found is not None
+    assert found.words == 3
+
+
 def test_text_style_leaves_out_headings_and_the_reference_list() -> None:
     text = (
         "# Results\n\nThe gain rose.\n\n**References:**\n\n"
@@ -749,13 +776,13 @@ DENSE = (
 
 def test_style_issues_warn_below_the_floor_on_the_first_prose_line() -> None:
     text = "# Results\n\n" + DENSE * 20
-    issues = style_issues(text, Format.MARKDOWN, StyleFloor(43.0, 0.4))
+    issues = style_issues(text, Format.MARKDOWN, StyleFloor(43.0, 0.0))
     assert isinstance(issues, list)
     assert [(i.line, i.rule, i.severity) for i in issues] == [
         (3, "function-words", Severity.WARNING)
     ]
     assert "never pad" in issues[0].message
-    assert style_issues(text, Format.MARKDOWN, StyleFloor(0.0, 0.4)) == []
+    assert style_issues(text, Format.MARKDOWN, StyleFloor(0.0, 0.0)) == []
     short = style_issues("The gain rose.", Format.PLAIN, StyleFloor(43.0, 0.4))
     assert short == "under 150 words of running prose, so style is not scored"
 
@@ -783,6 +810,28 @@ UNEVEN = " ".join(
     ]
     * 7
 )
+
+
+def test_style_issues_measure_rhythm_on_the_running_prose() -> None:
+    issues = style_issues(UNEVEN, Format.PLAIN, StyleFloor(0.0, 0.9))
+    assert isinstance(issues, list)
+    assert [i.rule for i in issues] == ["document-rhythm"]
+    assert "below 0.90" in issues[0].message
+    assert style_issues(UNEVEN, Format.PLAIN, StyleFloor(0.0, 0.1)) == []
+
+
+def test_main_gives_one_rhythm_warning_when_the_register_floor_applies(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(check, "RANGES_FILE", ranges_file(tmp_path, 0.0, 0.5))
+    draft = tmp_path / "draft.txt"
+    draft.write_text(DENSE * 20, encoding="utf-8")
+    assert main([str(draft), "--register", "report"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("[document-rhythm]") == 1
+    assert "where three quarters of human texts" in out
 
 
 def test_find_issues_raise_the_document_rhythm_floor_on_request() -> None:
