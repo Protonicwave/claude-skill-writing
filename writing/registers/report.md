@@ -14,7 +14,7 @@ Narrative belongs in the introduction and the discussion, where the report tells
 
 If a rubric, handbook or template is in the working folder, it overrides this file. Check word or page limits before drafting and write to them.
 
-The reader, unless the request names another: a first-year physics student. They know school and first-year physics and mathematics, and none of this project's methods, instruments or field-specific terms. Gloss each term past that level once, at first use, in the same sentence, then use it exactly; leave unglossed what a first-year knows (energy, uncertainty, a least-squares fit).
+The reader, unless the request names another: a first-year physics student. They know school and first-year physics and mathematics, and none of this project's methods, instruments or field-specific terms. Gloss each term past that level once, at first use, in the same sentence, then use it exactly; leave unglossed what a first-year knows (energy, uncertainty, a least-squares fit). When editing the student's own paragraph, add no glosses: it sits in a report that may define its terms earlier, and a gloss from outside the project adds claims. Name in the notes any term a first-year would need explained.
 
 ## Voice
 
