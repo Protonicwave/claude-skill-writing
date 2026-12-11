@@ -17,10 +17,11 @@ before any check. Put --inputs after the draft's path.
 --register NAME measures the draft's style against human writing of the same
 kind, from style_ranges.json beside this folder: a warning when function words
 (the, of, which, to) are a smaller share of the prose than in three quarters
-of human texts, and the document rhythm warning raised to the human floor for
-sentence-length spread. Drafts under 150 words of running prose are not
-scored, and registers with no human range (messages, applications, posts,
-decisions, research) are not measured; a note line says so.
+of human texts, and a document rhythm warning when the running prose's
+sentence-length spread is below the human floor, in place of the default.
+Drafts under 150 words of running prose are not scored, and registers with no
+human range (messages, applications, posts, decisions, research) are not
+measured; a note line says so.
 
 Zero-width characters, the narrow no-break space and soft hyphens are errors
 anywhere in the file: they are invisible and do not belong in delivered text.
