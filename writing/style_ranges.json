@@ -1,0 +1,78 @@
+{
+  "about": "Derived statistics only. Percentiles 25, 50 and 75 of each feature as computed by check.py's style function, over texts of at least the minimum length. BAWE: the data come from the British Academic Written English (BAWE) corpus, which was developed at the Universities of Warwick, Reading and Oxford Brookes under the directorship of Hilary Nesi and Sheena Gardner (formerly of the Centre for Applied Linguistics [previously called CELTE], Warwick), Paul Thompson (Department of Applied Linguistics, Reading) and Paul Wickens (Westminster Institute of Education, Oxford Brookes), with funding from the ESRC (RES-000-23-0800). Lay summaries: eLife digests and PLOS author summaries, CC BY.",
+  "registers": {
+    "report": {
+      "sources": [
+        "BAWE physical sciences group: Methodology recount, Research report (139 texts)"
+      ],
+      "texts": 139,
+      "function_words": [
+        42.958,
+        45.369,
+        47.528
+      ],
+      "spread": [
+        0.431,
+        0.485,
+        0.548
+      ]
+    },
+    "labbook": {
+      "sources": [
+        "BAWE physical sciences group: Methodology recount, Research report (139 texts)"
+      ],
+      "texts": 139,
+      "function_words": [
+        42.958,
+        45.369,
+        47.528
+      ],
+      "spread": [
+        0.431,
+        0.485,
+        0.548
+      ]
+    },
+    "essay": {
+      "sources": [
+        "BAWE physics and computer science: Critique, Essay (31 texts)"
+      ],
+      "texts": 31,
+      "function_words": [
+        47.681,
+        48.545,
+        50.06
+      ],
+      "spread": [
+        0.406,
+        0.449,
+        0.491
+      ]
+    },
+    "explainer": {
+      "sources": [
+        "BAWE physical sciences group: Explanation (42 texts)",
+        "PLOS Computational Biology lay summaries (60 texts)",
+        "eLife lay summaries (60 texts)"
+      ],
+      "texts": 162,
+      "function_words": [
+        41.435,
+        43.766,
+        46.353
+      ],
+      "spread": [
+        0.283,
+        0.34,
+        0.402
+      ]
+    }
+  },
+  "silent": {
+    "message": "no human baseline: BAWE holds no emails or chat messages",
+    "application": "no human baseline: BAWE holds no cover letters or statements",
+    "post": "no human baseline: BAWE holds no blog, LinkedIn or newsletter posts",
+    "decision": "no human baseline yet: options appraisals were not matched in BAWE",
+    "research": "no human baseline: research mode reports have no BAWE genre"
+  }
+}

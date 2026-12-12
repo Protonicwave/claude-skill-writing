@@ -27,7 +27,7 @@ def frontmatter() -> dict[str, str]:
 
 
 def referenced_paths(text: str = SKILL_TEXT) -> set[str]:
-    return set(re.findall(r"`((?:registers/|scripts/)?[\w-]+\.(?:md|py))`", text))
+    return set(re.findall(r"`((?:registers/|scripts/)?[\w-]+\.(?:md|py|json))`", text))
 
 
 def shipped_files() -> set[str]:

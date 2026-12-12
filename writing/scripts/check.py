@@ -2,7 +2,7 @@
 
 Usage:
     check.py <path> [--format plain|markdown|latex] [--max-words N]
-             [--inputs FILE ...]
+             [--register NAME] [--inputs FILE ...]
     check.py <path> --outline [--format ...]
     check.py - [...]                 read the draft from standard input
 
@@ -13,6 +13,18 @@ past N words; it is reported on the line where the limit is passed.
 markup included, that none of the files contains. ISO dates and integers up
 to 10 are skipped, and 1,234 matches 1234. A file that cannot be read exits 2
 before any check. Put --inputs after the draft's path.
+
+--register NAME measures the draft's style against human writing of the same
+kind, from style_ranges.json beside this folder: a warning when function words
+(the, of, which, to) are a smaller share of the prose than in three quarters
+of human texts, and a document rhythm warning when the running prose's
+sentence-length spread is below the human floor, in place of the default.
+Drafts under 150 words of running prose are not scored, and registers with no
+human range (messages, applications, posts, decisions, research) are not
+measured; a note line says so.
+
+Zero-width characters, the narrow no-break space and soft hyphens are errors
+anywhere in the file: they are invisible and do not belong in delivered text.
 
 --outline prints the first sentence of each body paragraph with its line,
 so the argument can be read in order, and runs no checks.
@@ -30,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import re
 import statistics
 import sys
@@ -317,6 +330,60 @@ ROMAN_NUMERAL = re.compile(r"X{0,3}(?:IX|IV|V?I{0,3})")
 GAP_MARKER_SPAN = re.compile(GAP_MARKER, re.IGNORECASE)
 PROTECTED_DOT = "\x00"
 
+# Zero-width space, non-joiner and joiner, word joiner, byte-order mark,
+# narrow no-break space and soft hyphen.
+INVISIBLE = frozenset("\u200b\u200c\u200d\u2060\ufeff\u202f\u00ad")
+RANGES_FILE = Path(__file__).resolve().parent.parent / "style_ranges.json"
+REGISTERS = (
+    "report",
+    "labbook",
+    "essay",
+    "explainer",
+    "message",
+    "application",
+    "post",
+    "decision",
+    "research",
+)
+# Below this many words a rate per word means little, so style is not scored.
+STYLE_MIN_WORDS = 150
+# A heading or line that opens a reference list, numbered or not.
+REFERENCE_LIST = re.compile(
+    r"(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+)?"
+    r"(?:references|bibliography|sources|works cited|reference list)"
+    r"(?:\s+and\s+further\s+reading)?",
+    re.IGNORECASE,
+)
+LATEX_BIBLIOGRAPHY = re.compile(
+    r"\\(?:begin\{thebibliography\}|printbibliography\b|bibliography\{)"
+)
+# Closed-class words that carry the relations between content words. The list
+# is fixed, so a score never depends on a tagger's version. Discourse adverbs
+# such as however, therefore and thus are left out: generated text overuses
+# them, and a meter that counted them would reward the habit.
+FUNCTION_WORDS = frozenset(
+    """
+    a an the this that these those each every either neither some any no all both
+    few many much more most less least several such what which whose another other
+    i me my mine myself we us our ours ourselves you your yours yourself yourselves
+    he him his himself she her hers herself it its itself they them their theirs
+    themselves one who whom someone something anyone anything nobody nothing
+    everyone everything
+    about above across after against along amid among around as at before behind
+    below beneath beside between beyond by despite down during except for from in
+    inside into like near of off on onto out outside over past per since than
+    through throughout till to toward towards under underneath unlike until up upon
+    via with within without
+    and but or nor so yet because although though while whereas if unless whether
+    once whereby
+    be is am are was were been being have has had having do does did doing will
+    would shall should can could may might must ought
+    not there here then when where why how
+    it's that's there's don't doesn't didn't isn't aren't wasn't weren't can't
+    couldn't won't wouldn't shouldn't i'm we're they're you're
+    """.split()  # noqa: SIM905 - one word per line would run to 180 lines
+)
+
 
 def split_sentences(text: str) -> list[str]:
     protected = ABBREVIATION.sub(
@@ -473,20 +540,145 @@ def _rhythm_issue(paragraph: Paragraph) -> Issue | None:
     return Issue(paragraph.lines[0].number, "rhythm", WARN, message)
 
 
-def _document_rhythm_issue(body: list[Paragraph]) -> Issue | None:
+def _document_rhythm_issue(
+    body: list[Paragraph], min_spread: float = DOCUMENT_RHYTHM_MIN_SPREAD
+) -> Issue | None:
     sentences = [
         sentence for paragraph in body for sentence in split_sentences(paragraph.text)
     ]
     if len(sentences) < DOCUMENT_RHYTHM_MIN_SENTENCES:
         return None
     mean, spread = _spread(sentences)
-    if spread >= DOCUMENT_RHYTHM_MIN_SPREAD:
+    if spread >= min_spread:
         return None
     message = (
         f"sentence length barely varies across {len(sentences)} sentences "
-        f"(mean {mean:.0f} words, spread {spread:.2f}; admired prose sits above 0.46)"
+        f"(mean {mean:.0f} words, spread {spread:.2f}, below {min_spread:.2f};"
+        " let length follow the content)"
     )
     return Issue(body[0].lines[0].number, "document-rhythm", WARN, message)
+
+
+@dataclass(frozen=True, slots=True)
+class Style:
+    words: int
+    sentences: int
+    function_words: float  # per cent of words
+    spread: float  # standard deviation of sentence length over its mean
+
+
+def style(body: list[Paragraph], min_words: int = STYLE_MIN_WORDS) -> Style | None:
+    """The function-word share and sentence-length spread of a draft's running
+    prose (`running_text`), or None below `min_words` words, where a rate means
+    little."""
+    texts = running_text(body)
+    words = [word.lower() for text in texts for word in WORD.findall(text)]
+    if not words or len(words) < min_words:
+        return None
+    sentences = [sentence for text in texts for sentence in split_sentences(text)]
+    function_words = sum(
+        word.replace("\u2019", "'") in FUNCTION_WORDS for word in words
+    )
+    return Style(
+        words=len(words),
+        sentences=len(sentences),
+        function_words=100 * function_words / len(words),
+        spread=_spread(sentences)[1],
+    )
+
+
+def running_text(body: list[Paragraph]) -> list[str]:
+    """The prose paragraphs `style` measures: list items are often fragments
+    and gap markers are notes to the student, so both are left out."""
+    return [
+        GAP_MARKER_SPAN.sub(" ", paragraph.text)
+        for paragraph in body
+        if paragraph.lines[0].kind == "text"
+    ]
+
+
+def prose_body(text: str, fmt: Format) -> list[Paragraph]:
+    """A draft's paragraphs without headings, ending where a reference list
+    begins."""
+    if fmt is Format.LATEX and (end := LATEX_BIBLIOGRAPHY.search(text)):
+        text = text[: end.start()]
+    body = []
+    for paragraph in paragraphs(prose_lines(text, fmt)):
+        if REFERENCE_LIST.fullmatch(paragraph.text.strip("*_: ")):
+            break
+        if not paragraph.is_heading:
+            body.append(paragraph)
+    return body
+
+
+def text_style(
+    text: str, fmt: Format, min_words: int = STYLE_MIN_WORDS
+) -> Style | None:
+    """`style` of a whole draft's running prose."""
+    return style(prose_body(text, fmt), min_words)
+
+
+@dataclass(frozen=True, slots=True)
+class StyleFloor:
+    """A register's human 25th percentiles."""
+
+    function_words: float
+    spread: float
+
+
+def style_floor(register: str, path: Path | None = None) -> StyleFloor | str:
+    """The register's floors from `path`, by default the skill's ranges file,
+    or why the meter is silent for it."""
+    path = path or RANGES_FILE
+    try:
+        ranges = json.loads(path.read_text(encoding="utf-8"))
+        figures = ranges["registers"].get(register)
+        if figures is None:
+            return str(ranges["silent"].get(register, "no human range"))
+        return StyleFloor(
+            float(figures["function_words"][0]), float(figures["spread"][0])
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        AttributeError,
+    ) as err:
+        return f"cannot read {path.name}: {err}"
+
+
+def style_issues(text: str, fmt: Format, floor: StyleFloor) -> list[Issue] | str:
+    """The function-word and rhythm warnings against `floor`, measured on the
+    running prose as the human ranges were, or why the draft is not scored."""
+    found = text_style(text, fmt)
+    if found is None:
+        return f"under {STYLE_MIN_WORDS} words of running prose, so style is not scored"
+    first = next(
+        line.number
+        for line in prose_lines(text, fmt)
+        if line.text and line.kind == "text"
+    )
+    issues = []
+    if found.function_words < floor.function_words:
+        message = (
+            f"function words are {found.function_words:.1f}% of the prose, below"
+            f" {floor.function_words:.1f}%, where three quarters of human texts of"
+            " this kind sit: spell relations out in words (how sensitive the fit is"
+            " to each parameter, not the fit's parameter sensitivity); never pad to"
+            " move it"
+        )
+        issues.append(Issue(first, "function-words", WARN, message))
+    if found.spread < floor.spread:
+        message = (
+            f"sentence length spread is {found.spread:.2f} in the prose, below"
+            f" {floor.spread:.2f}, where three quarters of human texts of this kind"
+            " sit: let length follow the content; never split or join sentences"
+            " to move it"
+        )
+        issues.append(Issue(first, "document-rhythm", WARN, message))
+    return issues
 
 
 def _abbreviations(body: list[Paragraph]) -> Iterator[tuple[str, int, bool]]:
@@ -543,8 +735,24 @@ def _abbreviation_issues(body: list[Paragraph]) -> list[Issue]:
     return [Issue(line, "abbreviation", WARN, message) for line, message in found]
 
 
-def find_issues(text: str, fmt: Format) -> list[Issue]:
-    """All issues in a draft, ordered by line. Pure: reads nothing, writes nothing."""
+def _invisible_issues(text: str) -> list[Issue]:
+    """An error for each invisible character; a byte-order mark opening the
+    file is the encoding's, not the text's, so it is spared."""
+    return [
+        Issue(
+            number, "invisible", ERR, f"invisible character U+{ord(hit):04X}: delete it"
+        )
+        for number, line in enumerate(text.splitlines(), start=1)
+        for offset, hit in enumerate(line)
+        if hit in INVISIBLE and not (number == 1 and offset == 0 and hit == "\ufeff")
+    ]
+
+
+def find_issues(
+    text: str, fmt: Format, min_spread: float = DOCUMENT_RHYTHM_MIN_SPREAD
+) -> list[Issue]:
+    """All issues in a draft, ordered by line, with the document rhythm warning
+    below `min_spread`. Pure: reads nothing, writes nothing."""
     rules = (
         DASH_RULES[fmt]
         + PROSE_RULES
@@ -559,7 +767,8 @@ def find_issues(text: str, fmt: Format) -> list[Issue]:
     ]
     issues += [issue for paragraph in body if (issue := _rhythm_issue(paragraph))]
     issues += _abbreviation_issues(body)
-    if document_issue := _document_rhythm_issue(body):
+    issues += _invisible_issues(text)
+    if document_issue := _document_rhythm_issue(body, min_spread):
         issues.append(document_issue)
     return sorted(issues, key=lambda issue: issue.line)
 
@@ -667,28 +876,52 @@ def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         help="report an error when the prose runs past N words",
     )
     parser.add_argument(
+        "--register",
+        choices=REGISTERS,
+        help="measure the style against human writing of this kind",
+    )
+    parser.add_argument(
         "--inputs",
         nargs="+",
         metavar="FILE",
         help="warn on each number in the draft that none of these files contains",
     )
     args = parser.parse_args(argv)
-    if args.outline and (args.max_words or args.inputs):
-        parser.error("--outline runs no checks, so it takes no --max-words or --inputs")
+    if args.outline and (args.max_words or args.inputs or args.register):
+        parser.error("--outline runs no checks: drop --max-words, --inputs, --register")
     if "-" in (args.inputs or ()):
         parser.error("--inputs takes files; standard input is only for the draft")
     return args
 
 
 def _issues(
-    text: str, fmt: Format, max_words: int | None, inputs: list[str]
-) -> list[Issue]:
-    issues = find_issues(text, fmt)
-    if max_words and (over := word_limit_issue(text, fmt, max_words)):
+    text: str, fmt: Format, args: argparse.Namespace, inputs: list[str]
+) -> tuple[list[Issue], str | None]:
+    """The draft's issues, and a note when the style meter does not score it."""
+    note = None
+    issues: list[Issue] = []
+    if args.register:
+        floor = style_floor(args.register)
+        if isinstance(floor, str):
+            note = f"{args.register} is not measured: {floor}"
+        else:
+            found = style_issues(text, fmt, floor)
+            if isinstance(found, str):
+                note = found
+            else:
+                issues += found
+    # The register's rhythm floor replaces the generic one when it was measured.
+    measured = {issue.rule for issue in issues}
+    issues += [
+        issue
+        for issue in find_issues(text, fmt)
+        if not (issue.rule == "document-rhythm" and "document-rhythm" in measured)
+    ]
+    if args.max_words and (over := word_limit_issue(text, fmt, args.max_words)):
         issues.append(over)
     if inputs:
         issues += unsourced_number_issues(text, fmt, "\n".join(inputs))
-    return sorted(issues, key=lambda issue: issue.line)
+    return sorted(issues, key=lambda issue: issue.line), note
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -711,9 +944,11 @@ def main(argv: list[str] | None = None) -> int:
         for line, sentence in outline(text, fmt):
             print(f"{name}:{line}: {sentence}")
         return 0
-    issues = _issues(text, fmt, args.max_words, inputs)
+    issues, note = _issues(text, fmt, args, inputs)
     for issue in issues:
         print(f"{name}:{issue.line}: {issue.severity} [{issue.rule}] {issue.message}")
+    if note:
+        print(f"{name}: note [style] {note}")
     return 1 if any(issue.severity is Severity.ERROR for issue in issues) else 0
 
 

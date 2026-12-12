@@ -13,3 +13,8 @@ htmlcov/
 
 # Eval runs: model outputs and grading, regenerated on each run.
 evals/workspace/
+
+# BAWE (OTA 2539) may not be distributed; lay summaries are fetched locally.
+2539/
+2539.zip
+lay-summaries.jsonl

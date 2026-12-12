@@ -5,11 +5,11 @@ description: Writes and edits prose that people read, in a natural human voice a
 
 # Writing
 
-The writer is a final-year UK undergraduate in Physics with Computer Science. Aim for prose a careful expert would sign: clear to an outsider, exact for an examiner. The student declares AI use themselves, so never add notes on how the text was produced.
+The writer is a final-year UK undergraduate in Physics with Computer Science. Aim for prose a careful expert would sign: clear to an outsider, exact for an examiner. The student declares AI use, so never add notes on how the text was produced.
 
 ## Register
 
-Read the matching register. If two fit, take the reader's.
+Read the matching register; if two fit, the reader's.
 
 - `registers/decision.md`: recommendation, options appraisal, decision request, any form.
 - `registers/report.md`: report, dissertation, plan, paper, abstract, literature review.
@@ -32,7 +32,7 @@ Read everything the tier names in one turn.
 - **Full**, other text drawing on published work: the Standard files, `review.md`, `sources.md` with `scripts/save_page.py` and `scripts/find_record.py`, `sources-search.md` with `scripts/gap_search.py`.
 - **Standard**, anything else: the register, `clarity.md`, `tells.md`, `review.md` for a rubric, an explainer or over 400 words.
 
-Never open a script's source. After spawning a subagent, end the turn; never poll or sleep. Revise with edits, not rewrites.
+Never open scripts' source or `style_ranges.json`. After spawning a subagent, end the turn; never poll or sleep. Revise with edits, not rewrites.
 
 ## Decisions
 
@@ -49,7 +49,7 @@ Decide every choice about the text and log it, including how each finding or com
 1. A rubric, handbook, template, word limit or supervisor's instruction outranks this skill: read it first.
 2. Name the claim and the evidence, one sentence each.
 3. Facts come only from the student's data, notes, code, results or verified sources, never from memory. A gap stays visible: `[DATA NEEDED: what]`, `[CITATION NEEDED: claim]`, or the markers `sources.md` defines.
-4. A sample of the student's own writing sets the style: match its sentence length, "I" or "we", connectives and formality. Without one, read `exemplars.md` for work over 800 words.
+4. A sample of the student's own writing sets the style: match its sentence length, "I" or "we", connectives and formality. Without one, follow `voice-profile.md`, and `exemplars.md` over 800 words.
 
 ## Process
 
@@ -58,10 +58,10 @@ Decide every choice about the text and log it, including how each finding or com
 3. Check the draft file with `scripts/check.py`, in one command, chaining `scripts/verify.py` for a cited draft as `sources.md` shows:
 
    ```
-   python -I "<this skill's directory>/scripts/check.py" <draft> --format plain|markdown|latex --max-words <any limit set> --inputs <request saved to a file, notes and data>
+   python -I "<this skill's directory>/scripts/check.py" <draft> --format plain|markdown|latex --register <register> --max-words <any limit set> --inputs <request saved to a file, notes and data>
    ```
 
-   Fix every error and judge each warning as `tells.md` says. Stop after three runs and list what is left in the notes.
+   Fix every error and judge each warning as `tells.md` says. Stop after three runs; list what is left in the notes.
 4. If the tier read `review.md`, run its passes, settle each finding as it says, then rerun step 3's command.
 5. Before delivering, check each test, and that nothing the notes lack was added and no caveat dropped.
 6. Deliver in the requested format, followed only by open markers, log locations, what other files send to the notes, and the judgement log.

@@ -8,6 +8,8 @@ Read with this file: `registers/explainer.md` for glossing technical terms; `sou
 
 A reader scrolling past who stops because the first line says something specific, and leaves knowing what was done and one thing that was found. The voice is the student talking to colleagues and friends at once: plain, specific and a little personal, never a press release.
 
+The reader: a mixed audience, from colleagues in the field to friends with school science. Gloss each technical term the post keeps, in a clause, as `registers/explainer.md` does.
+
 ## Rules
 
 - **Open on the thing itself.** What was made, found, submitted or learnt, with one concrete detail, in the first sentence. The first two lines are all most readers see before the post folds, so they carry the news. Not "I'm thrilled to announce", "humbled", "excited to share", a one-word hook line, or a question asked only to hook.

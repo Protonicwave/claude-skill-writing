@@ -8,6 +8,8 @@ Read with this file: `voice.md` for the confidence dial; `sources.md` for anythi
 
 A selector with a list of criteria and a pile of applications. They read for evidence that the applicant meets each criterion, and they have seen every stock phrase. The letter that works reads like the student explaining, specifically and without fuss, why their record fits this role.
 
+The reader: a selector who may not be a physicist. Gloss each technical term in a clause, or name the outcome it produced instead.
+
 ## Before drafting
 
 - **Read the advert first.** List its essential and desirable criteria, the project or group named, the person to address, and any limit on length or format. A person specification with numbered criteria sets the structure: a supporting statement answers them in their order, under their headings if the advert asks for that.

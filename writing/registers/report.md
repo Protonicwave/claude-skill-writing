@@ -14,6 +14,8 @@ Narrative belongs in the introduction and the discussion, where the report tells
 
 If a rubric, handbook or template is in the working folder, it overrides this file. Check word or page limits before drafting and write to them.
 
+The reader, unless the request names another: a first-year physics student. They know school and first-year physics and mathematics, and none of this project's methods, instruments or field-specific terms. Gloss each term past that level once, at first use, in the same sentence, then use it exactly; leave unglossed what a first-year knows (energy, uncertainty, a least-squares fit). When editing the student's own paragraph, add no glosses: it sits in a report that may define its terms earlier, and a gloss from outside the project adds claims. Name in the notes any term a first-year would need explained.
+
 ## Voice
 
 - Use "we", or the passive for procedure, unless the department says otherwise. Use "I" only where the department allows it for a single author, and then only for the writer's own judgements.
@@ -38,7 +40,7 @@ If a rubric, handbook or template is in the working folder, it overrides this fi
 
 - Compare the effect with the spread within each condition and the number of runs behind it. A difference smaller than about twice the combined uncertainty of the two means is not evidence of one.
 - List what else changed between the conditions compared: calibration, sample batch, operator, software version, date. Weigh each by its size against the effect. A change made at the same time as the change of condition cannot be separated from it in these data: say so, give its size, and say when its direction is unknown.
-- Conclude only what survives the alternatives. With few runs or an unresolved confound, the data are "consistent with" the explanation, never "show" it, and any word of likelihood follows the yardstick in `clarity.md`.
+- Conclude only what survives the alternatives. With few runs or an unresolved confound, the data are "consistent with" the explanation, never "show" it; say how many runs each group had, and any word of likelihood follows the yardstick in `clarity.md`.
 - Report how large an effect is and whether that size matters for the question, not only whether it is significant: "a p-value, or statistical significance, does not measure the size of an effect or the importance of a result" (American Statistical Association statement on p-values, 2016, principle 5).
 - End on the measurement that would separate the explanations, such as alternating the two conditions under one calibration.
 

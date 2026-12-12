@@ -6,6 +6,8 @@ Answers to an open question, comparisons, briefings on evidence or law, the stat
 
 A reader who stops after the first paragraph has the answer and knows how far to trust it. A reader who goes on can see what it rests on, who disagrees and what would change it, and can open every source.
 
+The reader: the person who asked, who knows what their question names and no more. Gloss each other technical term once, at first use.
+
 ## Rules
 
 - **Answer first.** The opening answers every question asked, in the order asked, with the figure, date or choice, and corrects the likeliest wrong assumption. It gives the confidence and the one reason that sets it: how many independent sources, of what kind, how old. Likelihood words follow `clarity.md`.
